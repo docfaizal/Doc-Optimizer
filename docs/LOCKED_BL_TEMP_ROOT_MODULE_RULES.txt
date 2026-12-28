@@ -1,0 +1,161 @@
+# LOCKED-BOOTLOADER AND TEMPORARY-ROOT MODULE RULES
+# Target profile: POCO X7 Pro (rodin), HyperOS 3 (OS3.0.304.0.WOJINXM, Android 16 userspace),
+# kernel 6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k,
+# Sesame (GhostLock select_stack + futex) + KernelSU-Next (NoMount optional / not currently installed).
+# (Previously HyperOS 2.0.204.0.VOJINXM / 6.6.56 / DirtyFrag.)
+#
+# PURPOSE
+# Conservative engineering rules for modules used with ephemeral root on a
+# locked-bootloader device. These rules reduce risk; they cannot guarantee
+# zero boot failures, zero hard-brick risk, or banking-app compatibility.
+#
+# HARDWARE/BOOT SAFETY
+1. NEVER write to, patch, erase, format, or replace boot, init_boot, vendor_boot,
+   dtbo, vbmeta, super, modem, persist, metadata, or other block partitions.
+2. NEVER invoke fastboot flashing, bootloader unlock/relock, recovery flashing,
+   firmware flashing, OTA installation, or partition-writing tools from a module.
+3. NEVER use dd, flash_erase, mtd-utils, raw block-device writes, or destructive
+   filesystem commands. Do not write to /dev/block/*.
+4. NEVER change AVB, dm-verity, vbmeta, rollback-index, bootloader state, or
+   verified-boot configuration. Do not attempt to relock a modified device.
+5. NEVER load custom .ko files, patch kernel memory, alter kernel code, or modify
+   kernel/driver state unless separately reviewed for this exact build. Treat
+   kernel-level changes as prohibited by default.
+6. NEVER alter boot-critical init files, fstab, first-stage init, init.rc,
+   vendor init rc files, SELinux policy, or early-boot service definitions.
+7. Do not delete or modify files under /metadata, /persist, /mnt/vendor/persist,
+   /vendor, /odm, /system, /product, /system_ext, or /vendor_dlkm directly.
+   System changes must be systemless, reversible, and explicitly allow-listed.
+8. Never assume a locked bootloader makes root modifications safe. A locked
+   bootloader can restrict recovery paths; a failed userspace module may be
+   recoverable, while a damaged boot-critical component may not be.
+9. Never tell users that a module is "brick-proof", "100% safe", or guaranteed
+   to preserve banking apps or Play Integrity.
+
+MODULE DESIGN
+10. Default to read-only diagnostics or userspace-only changes.
+11. Keep one module to one purpose. Separate properties, XML, APK overlays,
+    app disabling, service scripts, and framework hooks so failures can be isolated.
+12. Do not install or enable several new modules in one test cycle.
+13. Never overwrite an original file in place. Use a systemless mount/overlay
+    only when needed, retain a pristine copy, and provide an explicit rollback.
+14. Validate XML with a parser before activation; validate APK package/signature,
+    Android version, resource IDs, overlay target package, and target build.
+15. Do not copy overlays or XML from another Xiaomi/POCO model, Android version,
+    region, or HyperOS build without a documented compatibility check.
+16. Do not add global startup scripts to /data/adb/* from a module installer.
+    Use the module's own script directories and remove only files the module owns.
+17. Make install, update, action, and uninstall operations idempotent. Re-running
+    a script must not append duplicate properties/XML nodes or compound changes.
+18. Check every command's exit status. Fail closed: if prerequisites or checks
+    fail, do not apply changes; write a log and leave the device unchanged.
+19. Quote shell variables, use MODDIR=${0%/*}, avoid fragile sed/grep substitutions
+    for structured XML, and do not assume GNU utilities or a full Linux shell.
+20. Do not run unbounded loops, busy waits, long sleeps, or network operations
+    during startup. Set timeouts for all waits and subprocesses.
+21. Do not start duplicate daemons on updates. Stop only the old process owned by
+    the same module; do not kill generic Android processes by name.
+22. Never disable SELinux, set permissive mode, broadly weaken sepolicy, or grant
+    blanket permissions merely to make a module work.
+23. Do not change thermal limits, battery safety controls, charging protections,
+    voltage/current limits, CPU/GPU frequencies, scheduler internals, or kernel
+    tunables by default. If ever tested, use bounded values and automatic reset.
+24. Do not disable critical packages/services, including SystemUI, Settings,
+    Package Manager, System Server components, telephony, networking, encryption,
+    credential/biometric services, or device-provisioning components.
+25. Do not set undocumented ro.* or persist.* properties blindly. A property being
+    accepted by resetprop does not prove the framework/vendor supports it.
+26. Do not modify framework, SystemUI, zygote, ART, resource overlays, or
+    accessibility/permission infrastructure without exact-build validation.
+27. Avoid Zygisk/LSPosed hooks and runtime code injection in the baseline profile.
+    Treat them as a separate high-risk compatibility layer.
+
+KERNELSU-NEXT AND BOOT SCRIPT RULES
+28. Follow the installed KernelSU-Next version's own documentation; upstream
+    KernelSU documentation is guidance, not proof that every KSUN build behaves
+    identically.
+29. Use service.sh for ordinary non-blocking background work; prefer boot-
+    completed.sh for work that can wait until Android has booted.
+30. Use post-fs-data.sh only when truly necessary. It is a blocking boot stage.
+31. Never call setprop from post-fs-data.sh; KernelSU documentation warns this
+    can deadlock boot. Use the documented resetprop interface only if appropriate.
+32. Avoid initrc injection and preinit content for ordinary optimization modules.
+    These operate earlier in boot and increase the consequence of mistakes.
+33. Do not assume KernelSU's generic preinit bootloop protection exists or is
+    active in this temporary-root/late-load setup. Verify the actual KSUN build.
+34. Never assume module disable/safe mode will be available after a failed soft
+    reboot. Test a recovery path before enabling a module.
+35. Keep scripts short, non-blocking, and fault-tolerant. Log to a module-owned
+    writable directory; do not spam logcat or fill storage.
+36. Never use `set -e` blindly in scripts where a harmless failed probe would
+    abort cleanup or leave a partially applied state. Handle errors explicitly.
+37. If root/exploit prerequisites are missing, scripts must exit without making
+    persistent changes. The exploit being ephemeral does not make changes to
+    /data or systemless module files automatically ephemeral.
+
+OVERLAYFS / MOUNTIFY RULES
+38. Treat OverlayFS as a mount mechanism, not as a safety boundary.
+39. Use only one compatible KernelSU-Next metamodule/mount manager at a time.
+    Do not stack multiple metamodules or competing mount implementations.
+40. Verify Mountify and the selected metamodule support this exact KSUN build,
+    kernel config, filesystem and Android build. Do not infer support from install
+    success or from another phone.
+41. Never overlay boot-critical files, init/fstab/SELinux files, kernel modules,
+    vendor firmware, modem files, or files needed before the mount stage.
+42. Avoid replacing whole directories or broad system trees. Overlay only the
+    minimum specific file(s) required.
+43. Preserve ownership, mode, SELinux labels, file capabilities and symlink
+    semantics where relevant. A file that mounts successfully can still fail at
+    runtime due to labels, signatures or framework compatibility.
+44. Do not edit active overlay sources while mounted. Stage changes separately,
+    validate them, then activate in a controlled test.
+45. Keep a tested disable procedure for Mountify and each overlay module. Do not
+    rely solely on a soft reboot to clear a bad mount.
+46. Do not assume a full reboot restores every file: /data/adb module contents
+    and data-partition changes persist even when the Sesame/GhostLock kernel session ends.
+
+TESTING AND RECOVERY
+47. Keep a known-good configuration and a list of every enabled module/version.
+48. Test one change at a time; capture logs and verify boot completion, telephony,
+    Wi-Fi, Bluetooth, camera, biometrics, encryption, and banking apps after each.
+49. Test a full reboot as well as a soft reboot when feasible. A successful soft
+    reboot is not proof of clean cold-boot behavior, and vice versa.
+50. Before each test, confirm how to disable the module without relying on root
+    being available. If no recovery path exists with a locked bootloader, do not
+    test the change on your primary phone.
+51. Keep personal data backed up. Do not experiment with encryption, credential,
+    userdata, partition layout, recovery, or boot-chain components.
+52. If the phone hangs at boot, avoid repeated forced restarts in a loop. Use the
+    least destructive recovery method known to work for the exact device/build.
+53. Save logcat, KernelSU-Next logs, Mountify logs and available kernel logs before
+    rebooting if possible. A post-reboot log may not contain the original failure.
+54. Label modules by risk: READ_ONLY, USERSPACE, PROPERTY, OVERLAY, FRAMEWORK,
+    KERNEL. Require manual approval for OVERLAY and FRAMEWORK; reject KERNEL by
+    default for locked-bootloader devices.
+55. Include a manifest listing every touched path, property, service, package,
+    mount, and permission. Reject a module with unlisted side effects.
+
+BANKING / PLAY INTEGRITY
+56. Never promise that banking apps will work because the bootloader is locked.
+    Root frameworks, runtime hooks, altered system state, device certification,
+    Play Integrity verdicts, app-specific checks and server-side policies can
+    affect results.
+57. Do not include modules whose purpose is to falsify device identity, forge
+    attestation, tamper with app security checks, or evade a bank's protections.
+58. Keep the device as close to stock as practical: avoid framework hooks, broad
+    property spoofing, SELinux weakening and unnecessary package modifications.
+59. Test each banking/payment app individually after any change. Compatibility
+    today does not guarantee compatibility after an app or server update.
+60. If a banking app fails, remove the recent changes and use the bank's official
+    support path. Do not disable security protections to force it to run.
+
+RELEASE GATE — DO NOT SHIP unless all are true
+- Exact device/build/kernel target is declared.
+- Every changed path/property/service/package is documented.
+- No partition writes, boot-chain changes, kernel patches or early-init injection.
+- XML/APK validation and shell syntax checks pass.
+- Install/update/uninstall are idempotent and rollback is tested.
+- No unbounded waits, blocking loops or risky early-boot operations.
+- OverlayFS/metamodule compatibility is verified for the exact setup.
+- One-change-at-a-time test results and logs are recorded.
+- The user is told that no rule set can guarantee zero brick risk or banking compatibility.

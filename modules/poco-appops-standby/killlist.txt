@@ -1,0 +1,16 @@
+# Doc Optimizer kill-list (network hard jail) - shipped defaults 2026-11-28
+# Format: one package per line; '#' lines are comments; blank lines ignored.
+# 04-killlist-jail.sh applies a per-uid iptables/ip6tables OUTPUT DROP for
+# every entry at every boot (RAM-only rules, re-applied on each DirtyFrag
+# session). Whitelisted apps are refused by the jail script (safety interlock).
+# These 8 packages = the HyperCool-debloat-equivalent telemetry/ad set
+# (user ruling 2026-11-28: freeze + network jail; pm-disable is ruled out).
+# The Doc Optimizer app's kill-list editor manages this same file on device.
+com.miui.analytics
+com.miui.daemon
+com.miui.bugreport
+com.miui.msa.global
+com.miui.systemAdSolution
+com.facebook.appmanager
+com.facebook.services
+com.facebook.system

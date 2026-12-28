@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_black">#000000</color>
+    <color name="bg_card">#0D0D0D</color>
+    <color name="border_card">#222222</color>
+    <color name="border_pill">#333333</color>
+    <color name="pill_neutral">#141414</color>
+    
+    <!-- High-Contrast Monochrome Palette -->
+    <color name="text_white">#FFFFFF</color>
+    <color name="text_gray">#A0A0A0</color>
+    <color name="text_muted">#666666</color>
+    
+    <!-- Accent Accents (Strict Pill Highlights) -->
+    <color name="pill_green_bg">#112A18</color>
+    <color name="pill_green_text">#00E676</color>
+    <color name="pill_red_bg">#2A1111</color>
+    <color name="pill_red_text">#FF5252</color>
+    <color name="accent_green">#00E676</color>
+    <color name="accent_red">#FF5252</color>
+    <color name="badge_active_text">#00E676</color>
+    <color name="badge_neutral_text">#A0A0A0</color>
+    <color name="divider">#1A1A1A</color>
+</resources>

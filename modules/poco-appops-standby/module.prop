@@ -1,0 +1,6 @@
+id=poco_appops_standby
+name=Poco X7 Pro - Universal AppOps & Smart Standby
+version=v1.2.3
+versionCode=123
+author=Faizal
+description=RAM-only universal AppOps standby optimizer & Doze whitelist cleaner for Poco X7 Pro (rodin).

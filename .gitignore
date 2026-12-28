@@ -1,0 +1,55 @@
+# Local agent / IDE tooling
+.zcode/
+.openchamber/
+.superpowers/
+
+# Private session memory & diagnostic dumps
+docs/memory/
+ghostlock-report*
+batterystats_full.txt
+*.log
+
+# Compiled binaries, archives, and firmware/theme dumps
+*.apk
+*.aab
+*.idsig
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.img
+*.ko
+*.dex
+*.class
+*.jar
+
+# Keystores & signing secrets
+*.keystore
+*.jks
+local.properties
+*.pem
+*.key
+
+# Build outputs & archived third-party trees
+dist/
+backups/
+archive/
+modules-repo/
+HyperOptimize_extracted/
+tools/PocoOptHelper/build/
+tools/theme_backup_work/
+installed_base.apk
+
+# Gradle / Android Studio (for kotlin-hyperos CI branch)
+.gradle/
+build/
+**/build/
+.idea/
+*.iml
+captures/
+.cxx/
+
+# OS files
+.DS_Store
+Thumbs.db

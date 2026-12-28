@@ -1,0 +1,6 @@
+id=poco_vowifi_forcer
+name=VoWiFi Optimizer & Forcer (Poco X7 Pro)
+version=v1.0
+versionCode=1
+author=Antigravity
+description=Forces VoWiFi (Wi-Fi Only) on home SSID 'yb1-LAN' to prevent mid-call drops on Airtel & Jio. Includes KernelSU Action button toggle.

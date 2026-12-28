@@ -1,0 +1,6 @@
+id=poco_x7pro_optimizer
+name=Poco X7 Pro - HyperOS & Dimensity 8400 Optimizer
+version=v1.2.1
+versionCode=121
+author=Faizal
+description=RAM-only battery, HyperOS-native display refresh control (60Hz/Dynamic via ground-truth key maps), deep sleep, Dimensity EAS tuning, 88% CPU thermal-headroom cap (cpufreq), input-boost pin, and logging reduction. Toggle via Doc Optimizer app. For Poco X7 Pro (rodin).

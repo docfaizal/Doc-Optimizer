@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Doc Optimizer</string>
+    <string name="tab_battery">BATTERY</string>
+    <string name="tab_hardware">HARDWARE</string>
+    <string name="tab_standby">STANDBY</string>
+    <string name="current_flow">REAL-TIME POWER FLOW</string>
+    <string name="voltage">Voltage</string>
+    <string name="power_watts">Power</string>
+    <string name="temperature">Temperature</string>
+    <string name="battery_level">Battery Level</string>
+    <string name="charge_cycles">Battery Cycles</string>
+    <string name="charge_capacity">Health &amp; Capacity</string>
+    <string name="deep_sleep">Cycle Duration &amp; Deep Sleep</string>
+    <string name="apply_standby">APPLY STANDBY</string>
+    <string name="force_doze">FORCE DEEP DOZE</string>
+    <string name="reset_stats">RESET STATS</string>
+</resources>
