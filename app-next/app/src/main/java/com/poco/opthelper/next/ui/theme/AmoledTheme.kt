@@ -24,21 +24,6 @@ object AmoledColors {
     val StatusUnknown = Color(0xFF707075)
 }
 
-private val AmoledColorScheme = darkColorScheme(
-    primary = AmoledColors.TextPrimary,
-    onPrimary = AmoledColors.Black,
-    secondary = AmoledColors.TextSecondary,
-    onSecondary = AmoledColors.Black,
-    background = AmoledColors.Black,
-    onBackground = AmoledColors.TextPrimary,
-    surface = AmoledColors.Card,
-    onSurface = AmoledColors.TextPrimary,
-    surfaceVariant = AmoledColors.CardElevated,
-    onSurfaceVariant = AmoledColors.TextSecondary,
-    outline = AmoledColors.Border,
-    outlineVariant = AmoledColors.BorderAccent
-)
-
 private val AmoledTypography = Typography(
     headlineSmall = TextStyle(
         fontSize = 22.sp,
@@ -66,9 +51,28 @@ private val AmoledTypography = Typography(
 )
 
 @Composable
-fun DocOptimizerTheme(content: @Composable () -> Unit) {
+fun DocOptimizerTheme(
+    accent: AccentOption = AccentOption.WHITE,
+    content: @Composable () -> Unit
+) {
+    val accentColor = Color(accent.argbHex)
+    val onAccent = if (accent.onAccentDark) AmoledColors.Black else AmoledColors.TextPrimary
+    val scheme = darkColorScheme(
+        primary = accentColor,
+        onPrimary = onAccent,
+        secondary = AmoledColors.TextSecondary,
+        onSecondary = AmoledColors.Black,
+        background = AmoledColors.Black,
+        onBackground = AmoledColors.TextPrimary,
+        surface = AmoledColors.Card,
+        onSurface = AmoledColors.TextPrimary,
+        surfaceVariant = AmoledColors.CardElevated,
+        onSurfaceVariant = AmoledColors.TextSecondary,
+        outline = AmoledColors.Border,
+        outlineVariant = AmoledColors.BorderAccent
+    )
     MaterialTheme(
-        colorScheme = AmoledColorScheme,
+        colorScheme = scheme,
         typography = AmoledTypography,
         content = content
     )

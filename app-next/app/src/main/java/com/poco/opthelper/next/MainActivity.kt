@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,14 +29,17 @@ import com.poco.opthelper.next.ui.screens.MaintainScreen
 import com.poco.opthelper.next.ui.screens.StandbyScreen
 import com.poco.opthelper.next.ui.screens.TuningScreen
 import com.poco.opthelper.next.ui.screens.UsageScreen
+import com.poco.opthelper.next.ui.theme.AccentStore
 import com.poco.opthelper.next.ui.theme.AmoledColors
 import com.poco.opthelper.next.ui.theme.DocOptimizerTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val accentStore = AccentStore(applicationContext)
         setContent {
-            DocOptimizerTheme {
+            val accent by accentStore.selected.collectAsState()
+            DocOptimizerTheme(accent = accent) {
                 DocOptimizerRoot()
             }
         }
@@ -44,6 +49,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DocOptimizerRoot() {
     var current by rememberSaveable { mutableStateOf(Destination.Dashboard) }
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
 
     Scaffold(
         containerColor = AmoledColors.Black,
@@ -60,9 +67,9 @@ private fun DocOptimizerRoot() {
                             icon = { Icon(dest.icon, contentDescription = dest.label) },
                             label = { Text(dest.label) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = AmoledColors.Black,
-                                selectedTextColor = AmoledColors.TextPrimary,
-                                indicatorColor = AmoledColors.TextPrimary,
+                                selectedIconColor = onPrimary,
+                                selectedTextColor = primary,
+                                indicatorColor = primary,
                                 unselectedIconColor = AmoledColors.TextMuted,
                                 unselectedTextColor = AmoledColors.TextMuted
                             )
