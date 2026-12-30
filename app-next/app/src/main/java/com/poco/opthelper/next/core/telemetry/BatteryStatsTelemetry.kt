@@ -52,7 +52,7 @@ data class BatteryDrainReport(
  * Honest UNKNOWN (null) whenever a value is absent — never fakes 100% deep sleep.
  */
 object BatteryStatsParser {
-    private val DUR_TOKEN = Regex("""(\d+)\s*(d|h|m|s|ms)""")
+    private val DUR_TOKEN = Regex("""(\d+)\s*(ms|d|h|m|s)""")
 
     fun parseDurationMs(raw: String): Long? {
         var total = 0L
