@@ -21,13 +21,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -186,8 +191,21 @@ fun DashboardScreen(
 @Composable
 fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val sb = ui.switchboard
     val accent = MaterialTheme.colorScheme.primary
+
+    // Refresh live Doze / switch states whenever opening Standby or returning from lock screen
+    DisposableEffect(lifecycleOwner, ui.isRoot) {
+        vm.refreshSwitchboard()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshSwitchboard()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     ScreenShell(title = "Profiles & Switches", subtitle = "Instant + reversible • Manual Night Doze") {
         AnimatedAmoledCard {
@@ -230,12 +248,30 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
                 "Tip: On HyperOS, Night Doze tile lives under Quick Settings → Edit if not pinned yet.",
                 style = MaterialTheme.typography.labelSmall
             )
+            val dozeLabel = when (sb.forceIdle) {
+                true -> "Forced deep idle (${sb.dozeState})"
+                false -> "Normal (${sb.dozeState})"
+                null -> sb.dozeState
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Doze state: ${sb.dozeState}", style = MaterialTheme.typography.labelSmall)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Doze state: $dozeLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (sb.forceIdle == true) accent else AmoledColors.TextSecondary
+                    )
+                    if (sb.forceIdle != true && sb.dozeState.equals("ACTIVE", ignoreCase = true)) {
+                        Text(
+                            "Deep idle engages automatically when screen locks.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmoledColors.TextMuted
+                        )
+                    }
+                }
                 if (sb.forceIdle == true) {
                     Text(
                         "Exit Doze",
@@ -456,7 +492,23 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                 audit == null -> Text("Tap 'Scan AppOps' above to check for drifted apps.", style = MaterialTheme.typography.bodyMedium)
                 audit.drifted.isEmpty() -> Text("All non-whitelisted user apps match enforced AppOps & bucket.", style = MaterialTheme.typography.bodyMedium)
                 else -> audit.drifted.forEach { d ->
-                    MetricRow(d.packageName.substringAfterLast('.'), d.summary, ControlState.DRIFTED)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(d.packageName.substringAfterLast('.'), style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
+                            Text(d.summary, style = MaterialTheme.typography.labelSmall, color = Color(0xFFF87171))
+                        }
+                        OutlinedButton(
+                            onClick = { vm.reRestrictSingleApp(d.packageName) },
+                            enabled = !ui.busy && ui.isRoot == true,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f))
+                        ) { Text("Fix", color = accent) }
+                    }
                 }
             }
         }
@@ -837,7 +889,19 @@ fun MaintainScreen(ui: MainUiState, vm: MainViewModel) {
 
 @Composable
 fun AuditScreen(ui: MainUiState, onBack: () -> Unit) {
-    ScreenShell(title = "Audit & Engine Status", subtitle = "engine_status.json & HardwareControlArbiter") {
+    ScreenShell(
+        title = "Audit & Engine Status",
+        subtitle = "engine_status.json & HardwareControlArbiter",
+        leading = {
+            IconButton(onClick = onBack, modifier = Modifier.padding(end = 4.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = AmoledColors.TextPrimary
+                )
+            }
+        }
+    ) {
         AnimatedAmoledCard {
             Text("Engine Items (${ui.engineStatus?.items?.size ?: 0})", style = MaterialTheme.typography.titleMedium)
             val items = ui.engineStatus?.items.orEmpty()
@@ -880,6 +944,7 @@ fun AuditScreen(ui: MainUiState, onBack: () -> Unit) {
 private fun ScreenShell(
     title: String,
     subtitle: String,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
@@ -887,7 +952,8 @@ private fun ScreenShell(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 18.dp),
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -895,6 +961,7 @@ private fun ScreenShell(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (leading != null) leading()
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.headlineSmall)
                 Text(text = subtitle, style = MaterialTheme.typography.bodyMedium)

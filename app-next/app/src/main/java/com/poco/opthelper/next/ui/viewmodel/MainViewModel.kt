@@ -247,7 +247,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun runProfile(profile: String) = runBusy("Running $profile...") {
+    fun refreshSwitchboard() {
+        if (_ui.value.isRoot != true) return
+        viewModelScope.launch {
+            val sb = switchboard.readState()
+            _ui.update { it.copy(switchboard = sb) }
+        }
+    }
+
+    fun runProfile(profile: String) = runBusy("Running ${profile.replace('_', ' ')}...") {
         val ok = when (profile) {
             "messaging" -> switchboard.messagingBoost()
             "night_doze" -> switchboard.setNightDoze(true)
@@ -256,11 +264,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             else -> false
         }
         val sb = switchboard.readState()
+        val msg = when {
+            !ok && profile == "night_doze" -> "Night Doze failed (root?)"
+            profile == "night_doze" ->
+                if (sb.forceIdle == true) "Night Doze ON — deep idle forced (lock screen for best results)"
+                else "Night Doze OFF — device back to normal"
+            profile == "exit_doze" && ok -> "Night Doze OFF — device back to normal"
+            profile == "messaging" && ok -> "Messaging Boost applied"
+            profile == "daily_saver" && ok -> "Daily Saver re-applied"
+            ok -> "$profile applied"
+            else -> "$profile failed"
+        }
         _ui.update {
             it.copy(
                 switchboard = sb,
                 engineStatus = if (profile == "daily_saver") engine.readStatus() else it.engineStatus,
-                statusMessage = if (ok) "$profile applied" else "$profile failed"
+                statusMessage = msg
             )
         }
     }
@@ -344,11 +363,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun reRestrictDriftedApps() = runBusy("Re-restricting drifted apps...") {
-        val targets = _ui.value.appOpsAudit?.drifted?.map { it.packageName } ?: emptyList()
-        val (_, msg) = appOpsDriftScanner.reRestrictDrifted(targets)
-        val summary = appOpsDriftScanner.scan()
-        _ui.update { it.copy(appOpsAudit = summary, statusMessage = msg) }
+    fun reRestrictDriftedApps() = runBusy("Fixing drifted apps...") {
+        val prev = _ui.value.appOpsAudit
+        val targets = prev?.drifted?.map { it.packageName } ?: emptyList()
+        val (_, msg, updated) = appOpsDriftScanner.reRestrictAndVerifyInPlace(targets, prev)
+        _ui.update { it.copy(appOpsAudit = updated, statusMessage = msg) }
+    }
+
+    fun reRestrictSingleApp(pkg: String) = runBusy("Fixing ${pkg.substringAfterLast('.')}...") {
+        val prev = _ui.value.appOpsAudit
+        val (_, msg, updated) = appOpsDriftScanner.reRestrictAndVerifyInPlace(listOf(pkg), prev)
+        _ui.update { it.copy(appOpsAudit = updated, statusMessage = msg) }
     }
 
     fun refreshWriteJails() = runBusy("Checking write jails...") {
