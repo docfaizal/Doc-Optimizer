@@ -1,10 +1,13 @@
 #!/system/bin/sh
 # ==============================================================================
 # scripts/lib.sh - Reusable Defensive Helpers for Poco X7 Pro (Dimensity 8400)
+# Target: HyperOS 3/4 (kernel 6.6.118, rodin / mt6899)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
 # HELPER 1: write_val <sysfs_or_procfs_path> <value>
+# Note: /proc/sys/vm/* nodes reject chmod on GKI 6.6.118, so write directly
+#       without chaining behind chmod && (fixed 2026-12-30).
 # ------------------------------------------------------------------------------
 write_val() {
     target="$1"
@@ -14,7 +17,10 @@ write_val() {
         if [ "$DRY_RUN" -eq 1 ]; then
             log_info "[DRY-RUN] Write '$val' -> $target (Current: '$cur')"
         else
-            chmod 0644 "$target" 2>/dev/null
+            case "$target" in
+                /proc/sys/*) ;;
+                *) chmod 0644 "$target" 2>/dev/null ;;
+            esac
             if echo "$val" > "$target" 2>/dev/null; then
                 log_info "[OK] Wrote '$val' -> $target (Was: '$cur')"
             else

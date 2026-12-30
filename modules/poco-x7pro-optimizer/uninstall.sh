@@ -6,13 +6,11 @@
 MODDIR="${0%/*}"
 MODNAME="$(basename "$MODDIR")"
 
-# Restore state recorded by scripts/05-thermal-logreduce.sh (v1.2.1 port):
-# CPU freq caps and RAM-only logging props go back to their boot-time values.
-# State lives in the poco_optimizer staging dir (user rule: never dump into
-# /data/local/tmp root).
 OPT_TMP_DIR="/data/local/tmp/poco_optimizer"
 STATE_FILE="$OPT_TMP_DIR/poco_cpu_cap_state"
 PROP_STATE_FILE="$OPT_TMP_DIR/poco_opt_prop_state"
+VM_STATE_FILE="$OPT_TMP_DIR/poco_vm_state"
+
 if [ -f "$STATE_FILE" ]; then
     while IFS='|' read -r node val; do
         [ -n "$node" ] && [ -e "$node" ] && echo "$val" > "$node" 2>/dev/null
@@ -26,6 +24,19 @@ if [ -f "$PROP_STATE_FILE" ]; then
         done < "$PROP_STATE_FILE"
     fi
     rm -f "$PROP_STATE_FILE"
+fi
+if [ -f "$VM_STATE_FILE" ]; then
+    while IFS='|' read -r kind target val; do
+        case "$kind" in
+            vm)
+                [ -n "$target" ] && [ -e "$target" ] && [ -n "$val" ] && echo "$val" > "$target" 2>/dev/null
+                ;;
+            global)
+                [ -n "$target" ] && [ -n "$val" ] && [ "$val" != "null" ] && settings put global "$target" "$val" 2>/dev/null
+                ;;
+        esac
+    done < "$VM_STATE_FILE"
+    rm -f "$VM_STATE_FILE"
 fi
 
 rm -f "/data/local/tmp/${MODNAME}.log" "/data/local/tmp/${MODNAME}_dryrun.log" 2>/dev/null

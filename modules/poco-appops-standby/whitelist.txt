@@ -18,5 +18,7 @@ com.android.contacts
 com.google.android.contacts
 com.android.server.telecom
 com.poco.opthelper
+com.poco.opthelper.next
+kqvdie.zeykvw.hpbcyd
 com.miui.notes
 app.mihon

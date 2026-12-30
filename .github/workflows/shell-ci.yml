@@ -1,0 +1,29 @@
+name: Module Shell Safety CI
+
+on:
+  push:
+    branches:
+      - kotlin-temproot
+      - kotlin-permroot
+  pull_request:
+    branches:
+      - kotlin-temproot
+      - kotlin-permroot
+
+jobs:
+  shell-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare Android log dir for dry-run smoke test
+        run: sudo mkdir -p /data/local/tmp/poco_optimizer/logs /data/local/tmp/poco_optimizer/state && sudo chmod -R 0777 /data/local/tmp
+
+      - name: Run POSIX syntax, LF, forbidden-pattern & dry-run JSON checks
+        run: sh tests/shell_safety_check.sh
+
+      - name: Run shellcheck (POSIX sh, errors only)
+        run: |
+          find modules/poco-appops-standby modules/poco-x7pro-optimizer tests \
+            -type f -name '*.sh' | sort | xargs shellcheck -s sh -S error

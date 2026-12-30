@@ -1,6 +1,6 @@
 id=poco_appops_standby
-name=Poco X7 Pro - Universal AppOps & Smart Standby
-version=v1.2.3
-versionCode=123
+name=Poco X7 Pro - Universal AppOps & Smart Standby (Temp-Root)
+version=v2.0.0-tr1
+versionCode=200
 author=Faizal
-description=RAM-only universal AppOps standby optimizer & Doze whitelist cleaner for Poco X7 Pro (rodin).
+description=Module-led HyperOS 3/4 + GhostLock engine: bounded WAIT_SETTLE, atomic lock, +45s settle re-check, honest engine_status.json, AppOps standby & Doze whitelist cleaner for Poco X7 Pro (rodin).

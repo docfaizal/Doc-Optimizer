@@ -1,46 +1,30 @@
 #!/system/bin/sh
 # ==============================================================================
 # scripts/05-thermal-logreduce.sh - CPU thermal headroom cap, input-boost pin,
-# GPU idle policy & logging reduction
-# Target: Poco X7 Pro (rodin / mt6899) - HyperOS 2.0 (Android 15)
+# GPU idle policy, HyperOS 3 blur/VM re-asserts & logging reduction
+# Target: Poco X7 Pro (rodin / mt6899) - HyperOS 3/4 (kernel 6.6.118)
 #
-# HyperCool v2.4.2 gap port (GPL-clean re-derivation from its committed zip
-# modules-repo/HyperCool_v2.4.2.zip; NO HyperCool code copied).
-# User-ruled parameters (2026-11-28):
-#   - cpu_cap = 88% via cpufreq (NOT /proc/ppm: the 6.6 GKI kernel exposes only
-#     ioctl nodes there - fpsgo_lr_ioctl/perf_ioctl/xgff_ioctl - no writable
-#     user limits; cpufreq scaling_max_freq is the reliable cap path)
-#   - NO WALT tuning (WALT is absent on Dimensity - HyperCool walt_tune skipped)
+# User-ruled parameters:
+#   - cpu_cap = 88% via cpufreq (NOT /proc/ppm)
+#   - NO WALT tuning (absent on Dimensity)
 #   - NO zram rebuild (fstab.enableswap owns stock zram, zramsize=100%)
-#   - NO refresh/bucket/x_cache/charge-keeper keys (Doc Optimizer + stock own them)
-#
-# ONE-SHOT boot apply: no polling loops, no daemons, no keepers.
-# Every write is guarded (write_val / set_prop_ram from scripts/lib.sh).
-# Originals recorded for uninstall restore (user rule 2026-11-28: NOTHING is
-# dumped directly into /data/local/tmp root - everything lands in the
-# poco_optimizer staging dir; only the pre-existing module log contract files
-# stay at their established paths):
-#   /data/local/tmp/poco_optimizer/poco_cpu_cap_state  (path|orig-scaling_max_freq)
-#   /data/local/tmp/poco_optimizer/poco_opt_prop_state (prop|original-value)
+#   - NO drop_caches, NO wfc_ims_mode=0
+#   - VM wakeup tuning: page-cluster=0 (1 page/miss on lz4 zram), swappiness=60
+#   - HyperIsland blur re-assert: global support_dynamic_island_blur=0
+#     (resets to 1 on every stock HyperOS 3 reboot)
 # ==============================================================================
 
-log_info "--- [05] Thermal headroom, input-boost pin & logging reduction ---"
+log_info "--- [05] Thermal headroom, input-boost pin, VM/blur & logging reduction ---"
 
 OPT_TMP_DIR="/data/local/tmp/poco_optimizer"
 STATE_FILE="$OPT_TMP_DIR/poco_cpu_cap_state"
 PROP_STATE_FILE="$OPT_TMP_DIR/poco_opt_prop_state"
+VM_STATE_FILE="$OPT_TMP_DIR/poco_vm_state"
 CAP_PCT=88
 
 # ------------------------------------------------------------------------------
 # 1. CPU CAP 88% (per-cluster cpufreq)
-#    policy0 = Cortex-A55 efficiency (max 2.10 GHz)
-#    policy4 = Cortex-A725 mid    (max 3.00 GHz)
-#    policy7 = Cortex-A725 prime  (max 3.25 GHz)
-#    Target = nearest-below frequency in scaling_available_frequencies of
-#    pct x cpuinfo_max_freq. Never RAISES an existing lower cap. One-shot.
 # ------------------------------------------------------------------------------
-
-# Fresh per boot: originals captured at apply time are the boot's stock values
 if [ "$DRY_RUN" -ne 1 ]; then
     mkdir -p "$OPT_TMP_DIR" 2>/dev/null
     : > "$STATE_FILE"
@@ -85,13 +69,6 @@ done
 
 # ------------------------------------------------------------------------------
 # 2. GPU idle policy - Mali power_policy -> coarse_demand
-#    The GED apo_* nodes at /sys/kernel/ged/hal/ were verified 2026-11-28 and
-#    are DEBUG/STATUS nodes, not autosuspend tunables: apo_force_hint is a
-#    manual hint trigger ("Others: No Operation (APO_INVALID_HINT)"), apo_status
-#    is a read-only dump, apo_autosuspend_delay_ms displays a live counter.
-#    Writing them has no defined tunable semantics -> NO writes there (readback
-#    evidence in docs/ponytail_audit_fix.md lineage). The correct MTK GPU idle
-#    control is the Mali devfreq power_policy, as on HyperCool's MTK path.
 # ------------------------------------------------------------------------------
 for pp in /sys/class/misc/mali0/device/power_policy \
           /sys/devices/platform/*.mali/power_policy; do
@@ -111,9 +88,6 @@ done
 
 # ------------------------------------------------------------------------------
 # 3. Input boost pin-off
-#    pgboost allow_event_trigger/allow_periodicity are already 0 (verified
-#    2026-11-28) - pinned to 0 so a ROM update cannot silently re-enable.
-#    MediaTek perfmgr touch boost uses HyperCool's guarded MTK node.
 # ------------------------------------------------------------------------------
 write_val /sys/module/pgboost/parameters/allow_event_trigger 0
 write_val /sys/module/pgboost/parameters/allow_periodicity 0
@@ -124,13 +98,7 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 4. Logging reduction (RAM-only; user priority: no unnecessary logging,
-#    only very important components)
-#    Props: log.tag W (current value 'M', origin unknown but harmless),
-#    persist.log.tag mirrors it for components reading the persist variant,
-#    atrace tag flags off. NO qcom edac/llcc paths - absent on MTK.
-#    Kernel: printk ratelimit, block_dump (may be absent on 6.6 - guard), and
-#    the two tracing gates.
+# 4. Logging reduction (RAM-only)
 # ------------------------------------------------------------------------------
 if [ "$DRY_RUN" -ne 1 ]; then
     mkdir -p "$OPT_TMP_DIR" 2>/dev/null
@@ -150,8 +118,33 @@ write_val /sys/kernel/tracing/tracing_on 0
 write_val /sys/kernel/tracing/events/bpf_trace/bpf_trace_printk/enable 0
 
 # ------------------------------------------------------------------------------
-# 5. Battery-standby global keys (belt-and-braces re-assert alongside the
-#    appops enforcer; its boot reassert self-heals whitelisted apps)
+# 5. HyperOS 3 VM wakeup & HyperIsland blur re-asserts (capture originals)
+# ------------------------------------------------------------------------------
+if [ "$DRY_RUN" -ne 1 ] && [ ! -f "$VM_STATE_FILE" ]; then
+    mkdir -p "$OPT_TMP_DIR" 2>/dev/null
+    {
+        [ -r /proc/sys/vm/page-cluster ] && echo "vm|/proc/sys/vm/page-cluster|$(cat /proc/sys/vm/page-cluster 2>/dev/null)"
+        [ -r /proc/sys/vm/swappiness ] && echo "vm|/proc/sys/vm/swappiness|$(cat /proc/sys/vm/swappiness 2>/dev/null)"
+        echo "global|support_dynamic_island_blur|$(settings get global support_dynamic_island_blur 2>/dev/null)"
+    } > "$VM_STATE_FILE"
+fi
+
+write_val /proc/sys/vm/page-cluster 0
+write_val /proc/sys/vm/swappiness 60
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    log_info "[DRY-RUN] settings put global support_dynamic_island_blur 0"
+else
+    _was_di="$(settings get global support_dynamic_island_blur 2>/dev/null)"
+    if settings put global support_dynamic_island_blur 0 2>/dev/null; then
+        log_info "[OK] global support_dynamic_island_blur = 0 (was: '$_was_di')"
+    else
+        log_info "[DENIED] settings put global support_dynamic_island_blur"
+    fi
+fi
+
+# ------------------------------------------------------------------------------
+# 6. Battery-standby global keys
 # ------------------------------------------------------------------------------
 for key in app_standby_enabled adaptive_battery_management_enabled \
            forced_app_standby_enabled app_auto_restriction_enabled; do
@@ -167,4 +160,4 @@ for key in app_standby_enabled adaptive_battery_management_enabled \
     fi
 done
 
-log_info "[OK] [05] thermal headroom / input-boost / logging tune applied"
+log_info "[OK] [05] thermal headroom / input-boost / VM / blur / logging tune applied"
