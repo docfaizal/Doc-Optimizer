@@ -3,6 +3,8 @@ package com.poco.opthelper.next.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.poco.opthelper.next.core.appops.AppOpsAuditSummary
+import com.poco.opthelper.next.core.appops.AppOpsDriftScanner
 import com.poco.opthelper.next.core.atlas.CapabilityProber
 import com.poco.opthelper.next.core.atlas.ControlRegistry
 import com.poco.opthelper.next.core.atlas.NodeProbeBackend
@@ -26,6 +28,8 @@ import com.poco.opthelper.next.core.screentime.ScreenTimeRepository
 import com.poco.opthelper.next.core.screentime.ScreenTimeUiState
 import com.poco.opthelper.next.core.switchboard.SwitchboardController
 import com.poco.opthelper.next.core.switchboard.SwitchboardState
+import com.poco.opthelper.next.core.telemetry.BatteryDrainReport
+import com.poco.opthelper.next.core.telemetry.BatteryStatsReader
 import com.poco.opthelper.next.core.telemetry.TelemetryReader
 import com.poco.opthelper.next.core.telemetry.TelemetrySnapshot
 import com.poco.opthelper.next.ui.theme.AccentOption
@@ -43,6 +47,8 @@ data class MainUiState(
     val statusMessage: String? = null,
     val engineStatus: EngineStatus? = null,
     val telemetry: TelemetrySnapshot? = null,
+    val batteryDrain: BatteryDrainReport = BatteryDrainReport(),
+    val appOpsAudit: AppOpsAuditSummary? = null,
     val switchboard: SwitchboardState = SwitchboardState(),
     val probeOutput: String? = null,
     val dexoptSummary: DexoptSummary? = null,
@@ -71,6 +77,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val arbiter = HardwareControlArbiter(RootSession, prober)
     private val engine = EngineClient(RootSession)
     private val telemetryReader = TelemetryReader(RootSession)
+    private val batteryStatsReader = BatteryStatsReader(RootSession)
+    private val appOpsDriftScanner = AppOpsDriftScanner(RootSession)
     private val switchboard = SwitchboardController(RootSession)
     private val dexopt = DexoptController(RootSession)
     private val cacheCapStore = CacheCapStore(application, RootSession)
@@ -146,19 +154,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshRootCapabilities()
             val es = engine.readStatus()
             val tel = telemetryReader.readSnapshot()
+            val bat = batteryStatsReader.read()
             val sb = switchboard.readState()
             val capMb = cacheCapStore.loadWithRebootRecovery()
             val jails = writeJailViewer.load()
+            val wl = whitelistController.loadApps(emptySet())
             _ui.update {
                 it.copy(
                     isRoot = true,
                     busy = false,
                     engineStatus = es,
                     telemetry = tel,
+                    batteryDrain = bat,
                     switchboard = sb,
                     refreshMode60Hz = sb.refreshMode60Hz ?: it.refreshMode60Hz,
                     cacheCapMb = capMb,
                     writeJails = jails,
+                    whitelistApps = wl,
                     auditEntries = arbiter.recentAudit()
                 )
             }
@@ -315,6 +327,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 statusMessage = if (ok) "$pkg ${if (allow) "protected" else "unprotected"}" else "Whitelist update failed"
             )
         }
+    }
+
+    fun scanAppOpsDrift() = runBusy("Scanning AppOps & standby buckets...") {
+        val summary = appOpsDriftScanner.scan()
+        _ui.update {
+            it.copy(
+                appOpsAudit = summary,
+                statusMessage = if (summary != null) {
+                    "AppOps scan: ${summary.enforcedCount} enforced • ${summary.drifted.size} drifted"
+                } else {
+                    "AppOps scan failed"
+                }
+            )
+        }
+    }
+
+    fun reRestrictDriftedApps() = runBusy("Re-restricting drifted apps...") {
+        val targets = _ui.value.appOpsAudit?.drifted?.map { it.packageName } ?: emptyList()
+        val (_, msg) = appOpsDriftScanner.reRestrictDrifted(targets)
+        val summary = appOpsDriftScanner.scan()
+        _ui.update { it.copy(appOpsAudit = summary, statusMessage = msg) }
     }
 
     fun refreshWriteJails() = runBusy("Checking write jails...") {

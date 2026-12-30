@@ -1,6 +1,10 @@
 package com.poco.opthelper.next.ui.screens
 
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.Context
+import android.graphics.drawable.Icon
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -10,6 +14,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +48,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.poco.opthelper.next.BuildConfig
+import com.poco.opthelper.next.R
 import com.poco.opthelper.next.core.maintain.CacheCapCodec
+import com.poco.opthelper.next.core.receivers.NightDozeTileService
 import com.poco.opthelper.next.core.root.EngineItemStatus
 import com.poco.opthelper.next.core.screentime.DataSource
 import com.poco.opthelper.next.core.screentime.ScreenTimeRangeType
@@ -143,6 +151,17 @@ fun DashboardScreen(
             }
         }
 
+        val bat = ui.batteryDrain
+        AnimatedAmoledCard {
+            Text("Battery Drain & Deep Sleep", style = MaterialTheme.typography.titleMedium)
+            MetricRow("Active Drain Rate", bat.formatRate(bat.activeDrainPctPerHr, 1))
+            MetricRow("Idle Drain Rate", bat.formatRate(bat.idleDrainPctPerHr, 2))
+            MetricRow("Screen-On Time (SOT)", bat.formatDuration(bat.screenOnMs))
+            MetricRow("Screen-Off Time", bat.formatDuration(bat.screenOffMs))
+            MetricRow("Deep Sleep", bat.formatDeepSleep())
+            MetricRow("Awake while Screen Off", bat.formatDuration(bat.awakeScreenOffMs))
+        }
+
         AnimatedAmoledCard {
             Text("Live Telemetry", style = MaterialTheme.typography.titleMedium)
             tel?.cpuClusters?.forEach { c ->
@@ -166,10 +185,11 @@ fun DashboardScreen(
 
 @Composable
 fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
+    val context = LocalContext.current
     val sb = ui.switchboard
     val accent = MaterialTheme.colorScheme.primary
 
-    ScreenShell(title = "Profiles & Switches", subtitle = "Instant + reversible • Material 3 Expressive") {
+    ScreenShell(title = "Profiles & Switches", subtitle = "Instant + reversible • Manual Night Doze") {
         AnimatedAmoledCard {
             Text("Profiles (One Tap)", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(
@@ -190,6 +210,26 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 border = BorderStroke(1.dp, AmoledColors.Border)
             ) { Text("DAILY SAVER (RE-APPLY OPTIMIZED)", color = AmoledColors.TextPrimary) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                OutlinedButton(
+                    onClick = {
+                        val sbm = context.getSystemService(StatusBarManager::class.java)
+                        val cn = ComponentName(context, NightDozeTileService::class.java)
+                        sbm?.requestAddTileService(
+                            cn,
+                            "Night Doze",
+                            Icon.createWithResource(context, R.drawable.ic_launcher_foreground),
+                            context.mainExecutor
+                        ) {}
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.6f))
+                ) { Text("Add Night Doze Tile to Quick Settings", color = accent) }
+            }
+            Text(
+                "Tip: On HyperOS, Night Doze tile lives under Quick Settings → Edit if not pinned yet.",
+                style = MaterialTheme.typography.labelSmall
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -277,51 +317,141 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
                 )
             }
         }
+    }
+}
 
-        // Phase 4.5: Searchable AppOps Whitelist Picker
-        var showWl by remember { mutableStateOf(false) }
-        var wlSearch by remember { mutableStateOf("") }
+@Composable
+fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
+    var showAddPicker by remember { mutableStateOf(false) }
+    var addSearch by remember { mutableStateOf("") }
+    val accent = MaterialTheme.colorScheme.primary
+    val whitelisted = ui.whitelistApps.filter { it.isWhitelisted }
+    val nonWhitelisted = ui.whitelistApps.filter { !it.isWhitelisted }
+    val audit = ui.appOpsAudit
+
+    ScreenShell(title = "Apps & Whitelist", subtitle = "Protected apps & AppOps drift verification") {
+        AnimatedAmoledCard {
+            Text("AppOps Enforcement Check", style = MaterialTheme.typography.titleMedium)
+            MetricRow("Enforced (No Drift)", audit?.enforcedCount?.toString() ?: "—")
+            MetricRow("Whitelisted", whitelisted.size.toString())
+            MetricRow(
+                "Drifted Apps",
+                audit?.drifted?.size?.toString() ?: "—",
+                when {
+                    audit == null -> ControlState.UNKNOWN
+                    audit.drifted.isEmpty() -> ControlState.APPLIED
+                    else -> ControlState.DRIFTED
+                }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { vm.scanAppOpsDrift() },
+                    enabled = !ui.busy && ui.isRoot == true,
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = MaterialTheme.colorScheme.onPrimary)
+                ) { Text("Scan AppOps") }
+                OutlinedButton(
+                    onClick = { vm.loadWhitelistApps() },
+                    enabled = !ui.busy && ui.isRoot == true,
+                    border = BorderStroke(1.dp, AmoledColors.Border)
+                ) { Text("Reload List", color = AmoledColors.TextPrimary) }
+            }
+        }
+
         AnimatedAmoledCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Protected Whitelist", style = MaterialTheme.typography.titleMedium)
+                Text("Whitelisted (${whitelisted.size})", style = MaterialTheme.typography.titleMedium)
                 OutlinedButton(
                     onClick = {
-                        showWl = !showWl
-                        if (showWl && ui.whitelistApps.isEmpty()) vm.loadWhitelistApps()
+                        showAddPicker = !showAddPicker
+                        if (showAddPicker && ui.whitelistApps.isEmpty()) vm.loadWhitelistApps()
                     },
                     enabled = !ui.busy && ui.isRoot == true,
-                    border = BorderStroke(1.dp, AmoledColors.Border)
-                ) { Text(if (showWl) "Hide" else "Manage", color = AmoledColors.TextPrimary) }
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.6f))
+                ) { Text(if (showAddPicker) "Done" else "+ Add App", color = accent) }
             }
-            Text(
-                "Only checked apps stay protected from AppOps/Standby restrictions. (Your keyboard/SMS/dialer/launcher are only shielded from accidental Freeze, not auto-whitelisted.)",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            AnimatedVisibility(visible = showWl) {
+            if (whitelisted.isEmpty()) {
+                Text("No whitelisted apps loaded yet.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                whitelisted.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(item.label, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
+                            Text(item.packageName, style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (item.isLockedSystem) {
+                            StatusPill(ControlState.APPLIED)
+                        } else {
+                            Text(
+                                "Remove",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFF87171),
+                                modifier = Modifier.clickable { vm.toggleWhitelistApp(item.packageName, false) }
+                            )
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(visible = showAddPicker) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = wlSearch,
-                        onValueChange = { wlSearch = it },
-                        placeholder = { Text("Search apps...") },
+                        value = addSearch,
+                        onValueChange = { addSearch = it },
+                        placeholder = { Text("Search apps to whitelist...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    val filtered = ui.whitelistApps.filter {
-                        wlSearch.isBlank() || it.label.contains(wlSearch, true) || it.packageName.contains(wlSearch, true)
-                    }.take(30)
-                    filtered.forEach { item ->
-                        SwitchRow(
-                            label = item.label,
-                            subtitle = if (item.isLockedSystem) "${item.packageName} (locked)" else item.packageName,
-                            checked = item.isWhitelisted || item.isLockedSystem,
-                            enabled = !ui.busy && !item.isLockedSystem,
-                            onToggle = { vm.toggleWhitelistApp(item.packageName, it) }
-                        )
+                    nonWhitelisted.filter {
+                        addSearch.isBlank() || it.label.contains(addSearch, true) || it.packageName.contains(addSearch, true)
+                    }.take(25).forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(item.label, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
+                                Text(item.packageName, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(
+                                "+ Protect",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                modifier = Modifier.clickable { vm.toggleWhitelistApp(item.packageName, true) }
+                            )
+                        }
                     }
+                }
+            }
+        }
+
+        AnimatedAmoledCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Drifted Apps (${audit?.drifted?.size ?: 0})", style = MaterialTheme.typography.titleMedium)
+                if (audit != null && audit.drifted.isNotEmpty()) {
+                    Button(
+                        onClick = { vm.reRestrictDriftedApps() },
+                        enabled = !ui.busy && ui.isRoot == true,
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = MaterialTheme.colorScheme.onPrimary)
+                    ) { Text("Fix All") }
+                }
+            }
+            when {
+                audit == null -> Text("Tap 'Scan AppOps' above to check for drifted apps.", style = MaterialTheme.typography.bodyMedium)
+                audit.drifted.isEmpty() -> Text("All non-whitelisted user apps match enforced AppOps & bucket.", style = MaterialTheme.typography.bodyMedium)
+                else -> audit.drifted.forEach { d ->
+                    MetricRow(d.packageName.substringAfterLast('.'), d.summary, ControlState.DRIFTED)
                 }
             }
         }
@@ -448,7 +578,17 @@ fun UsageScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Total Screen Time", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                            "Total Screen Time",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        if (ui.screenTimeRange == ScreenTimeRangeType.LAST_30_DAYS) {
+                            Text(
+                                "Android UsageEvents buffer holds ~7–10 days on HyperOS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmoledColors.TextMuted
+                            )
+                        }
                             Text(
                                 text = formatDuration(d.totalScreenTimeMs),
                                 style = MaterialTheme.typography.headlineSmall,
@@ -549,6 +689,7 @@ fun UsageScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MaintainScreen(ui: MainUiState, vm: MainViewModel) {
     val dx = ui.dexoptSummary
@@ -610,9 +751,9 @@ fun MaintainScreen(ui: MainUiState, vm: MainViewModel) {
                 "Saved in both SharedPreferences & /data/local/tmp/poco_optimizer/state/cache_cap.cfg.",
                 style = MaterialTheme.typography.bodyMedium
             )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CacheCapCodec.ALLOWED_CAPS_MB.forEach { cap ->
                     FilterChip(

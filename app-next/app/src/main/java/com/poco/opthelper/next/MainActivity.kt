@@ -41,6 +41,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.poco.opthelper.next.ui.navigation.Destination
+import com.poco.opthelper.next.ui.screens.AppsScreen
 import com.poco.opthelper.next.ui.screens.AuditScreen
 import com.poco.opthelper.next.ui.screens.DashboardScreen
 import com.poco.opthelper.next.ui.screens.MaintainScreen
@@ -92,7 +93,7 @@ private fun DocOptimizerRoot(vm: MainViewModel) {
                                 }
                             },
                             icon = { Icon(dest.icon, contentDescription = dest.label) },
-                            label = { Text(dest.label) },
+                            label = { Text(dest.label, maxLines = 1, softWrap = false) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = onPrimary,
                                 selectedTextColor = primary,
@@ -152,6 +153,7 @@ private fun DocOptimizerRoot(vm: MainViewModel) {
                     when (screen) {
                         Destination.Dashboard -> DashboardScreen(ui, accent, vm) { current = Destination.Audit }
                         Destination.Standby -> StandbyScreen(ui, vm)
+                        Destination.Apps -> AppsScreen(ui, vm)
                         Destination.Tuning -> TuningScreen(ui, vm)
                         Destination.Usage -> UsageScreen(ui, vm.screenTimeRepo, vm)
                         Destination.Maintain -> MaintainScreen(ui, vm)

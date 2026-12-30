@@ -11,6 +11,6 @@ class DestinationsTest {
         val routes = Destination.entries.map { it.route }
         assertEquals(routes.size, routes.toSet().size)
         assertTrue(routes.none { it.contains("vowifi", ignoreCase = true) })
-        assertEquals(5, Destination.bottomBarItems.size)
+        assertEquals(6, Destination.bottomBarItems.size)
     }
 }

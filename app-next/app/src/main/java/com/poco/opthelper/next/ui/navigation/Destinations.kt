@@ -1,6 +1,7 @@
 package com.poco.opthelper.next.ui.navigation
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.History
@@ -17,9 +18,10 @@ enum class Destination(
 ) {
     Dashboard("dashboard", "Home", Icons.Rounded.Dashboard, true),
     Standby("standby", "Standby", Icons.Rounded.Shield, true),
+    Apps("apps", "Apps", Icons.Rounded.Apps, true),
     Tuning("tuning", "Tuning", Icons.Rounded.Tune, true),
     Usage("usage", "Usage", Icons.Rounded.QueryStats, true),
-    Maintain("maintain", "Maintain", Icons.Rounded.Build, true),
+    Maintain("maintain", "Tools", Icons.Rounded.Build, true),
     Audit("audit", "Audit", Icons.Rounded.History, false);
 
     companion object {
