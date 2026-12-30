@@ -264,10 +264,17 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$MODE" != "status" ]; then
             -d package:com.poco.opthelper -n com.poco.opthelper/.DriftGuard 2>/dev/null
     fi
     if pm list packages 2>/dev/null | grep -q '^package:com\.poco\.opthelper\.next$'; then
+        _ap="$(sed -n 's/.*"applied":\([0-9]*\).*/\1/p' "$ENGINE_STATUS_JSON" 2>/dev/null | head -n 1)"
+        _dr="$(sed -n 's/.*"drifted":\([0-9]*\).*/\1/p' "$ENGINE_STATUS_JSON" 2>/dev/null | head -n 1)"
+        _ho="$(sed -n 's/.*"halOwned":\([0-9]*\).*/\1/p' "$ENGINE_STATUS_JSON" 2>/dev/null | head -n 1)"
         am broadcast -a com.poco.opthelper.next.ENGINE_UPDATED \
             -p com.poco.opthelper.next \
             --es phase "$FINAL_PHASE" \
-            --es status_file "$ENGINE_STATUS_JSON" 2>/dev/null
+            --es status_file "$ENGINE_STATUS_JSON" \
+            --ei applied "${_ap:-0}" \
+            --ei drifted "${_dr:-0}" \
+            --ei hal_owned "${_ho:-0}" \
+            --ei elapsed_sec "$((ELAPSED_MS / 1000))" 2>/dev/null
     fi
 fi
 
