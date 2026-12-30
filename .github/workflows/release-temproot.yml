@@ -1,0 +1,67 @@
+name: Release Temp-Root Track
+
+on:
+  push:
+    tags:
+      - 'temproot-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-temproot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify shell safety & module zips
+        run: |
+          sudo mkdir -p /data/local/tmp/poco_optimizer/logs /data/local/tmp/poco_optimizer/state
+          sudo chmod -R 0777 /data/local/tmp
+          sh tests/shell_safety_check.sh
+          mkdir -p release_out
+          (cd modules/poco-appops-standby && zip -r "../../release_out/poco-appops-standby-${GITHUB_REF_NAME}.zip" . -x '*.git*')
+          (cd modules/poco-x7pro-optimizer && zip -r "../../release_out/poco-x7pro-optimizer-${GITHUB_REF_NAME}.zip" . -x '*.git*')
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android SDK 35 components
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SM="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SM" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build signed APK
+        working-directory: app-next
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          KS_FILE="$RUNNER_TEMP/release.p12"
+          echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS_FILE"
+          KEY_ALIAS="$(keytool -list -keystore "$KS_FILE" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" | awk -F',' '/PrivateKeyEntry/{print $1; exit}')"
+          export KEYSTORE_FILE="$KS_FILE"
+          export KEY_ALIAS
+          gradle testDebugUnitTest lintDebug assembleRelease --no-daemon --stacktrace
+          rm -f "$RUNNER_TEMP/release.p12"
+          cp app/build/outputs/apk/release/app-release.apk "../release_out/DocOptimizer-${GITHUB_REF_NAME}.apk"
+
+      - name: Print SHA-256 checksums
+        run: sha256sum release_out/*
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release_out/*
+          generate_release_notes: true

@@ -1,0 +1,65 @@
+name: Android Kotlin CI (app-next)
+
+on:
+  push:
+    branches:
+      - kotlin-temproot
+    paths:
+      - 'app-next/**'
+      - '.github/workflows/android-ci.yml'
+  pull_request:
+    branches:
+      - kotlin-temproot
+    paths:
+      - 'app-next/**'
+      - '.github/workflows/android-ci.yml'
+  workflow_dispatch:
+
+jobs:
+  android-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app-next
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android SDK 35 components
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SM="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SM" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Run unit tests, lint, and build signed release APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            KS_FILE="$RUNNER_TEMP/release.p12"
+            echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS_FILE"
+            KEY_ALIAS="$(keytool -list -keystore "$KS_FILE" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" | awk -F',' '/PrivateKeyEntry/{print $1; exit}')"
+            export KEYSTORE_FILE="$KS_FILE"
+            export KEY_ALIAS
+          fi
+          gradle testDebugUnitTest lintDebug assembleRelease --no-daemon --stacktrace
+          rm -f "$RUNNER_TEMP/release.p12"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DocOptimizerNext-temproot-APK
+          path: app-next/app/build/outputs/apk/release/app-release.apk
