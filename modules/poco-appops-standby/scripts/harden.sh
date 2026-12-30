@@ -268,7 +268,7 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$MODE" != "status" ]; then
         _dr="$(sed -n 's/.*"drifted":\([0-9]*\).*/\1/p' "$ENGINE_STATUS_JSON" 2>/dev/null | head -n 1)"
         _ho="$(sed -n 's/.*"halOwned":\([0-9]*\).*/\1/p' "$ENGINE_STATUS_JSON" 2>/dev/null | head -n 1)"
         am broadcast -a com.poco.opthelper.next.ENGINE_UPDATED \
-            -p com.poco.opthelper.next \
+            -n com.poco.opthelper.next/.core.receivers.EngineUpdatedReceiver \
             --es phase "$FINAL_PHASE" \
             --es status_file "$ENGINE_STATUS_JSON" \
             --ei applied "${_ap:-0}" \
