@@ -176,7 +176,8 @@ run_component_scripts() {
         if [ -f "$_sc" ]; then
             log_info "-> Running: $(basename "$_sc")"
             engine_log "[APPLY_PASS_1] running $(basename "$_sc")"
-            . "$_sc"
+            # Subshell prevents sourced scripts (03/04) from clobbering MODDIR
+            ( . "$_sc" )
         fi
     done
 }

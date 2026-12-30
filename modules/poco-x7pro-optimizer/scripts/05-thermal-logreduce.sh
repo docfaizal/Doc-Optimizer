@@ -22,12 +22,20 @@ PROP_STATE_FILE="$OPT_TMP_DIR/poco_opt_prop_state"
 VM_STATE_FILE="$OPT_TMP_DIR/poco_vm_state"
 CAP_PCT=88
 
-# ------------------------------------------------------------------------------
-# 1. CPU CAP 88% (per-cluster cpufreq)
-# ------------------------------------------------------------------------------
+# Capture originals ONCE per boot_id (never overwrite on re-run!)
+_CUR_BOOT="unknown"
+[ -r /proc/sys/kernel/random/boot_id ] && _CUR_BOOT="$(tr -d ' \t\r\n' < /proc/sys/kernel/random/boot_id 2>/dev/null)"
 if [ "$DRY_RUN" -ne 1 ]; then
     mkdir -p "$OPT_TMP_DIR" 2>/dev/null
-    : > "$STATE_FILE"
+    _PREV_BOOT="$(sed -n 's/^#boot_id=//p' "$STATE_FILE" 2>/dev/null | head -n 1)"
+    if [ ! -f "$STATE_FILE" ] || [ "$_PREV_BOOT" != "$_CUR_BOOT" ]; then
+        printf '#boot_id=%s\n' "$_CUR_BOOT" > "$STATE_FILE"
+        _CAPTURE_CPU=1
+    else
+        _CAPTURE_CPU=0
+    fi
+else
+    _CAPTURE_CPU=0
 fi
 
 cpu_cap_policy() {
@@ -56,7 +64,7 @@ cpu_cap_policy() {
     fi
     log_info "[PLAN] $policy: $max Hz max, $CAP_PCT% -> $sel Hz (boot value $orig Hz)"
     write_val "$policy/scaling_max_freq" "$sel"
-    if [ "$DRY_RUN" -ne 1 ]; then
+    if [ "$DRY_RUN" -ne 1 ] && [ "$_CAPTURE_CPU" -eq 1 ]; then
         echo "$policy/scaling_max_freq|$orig" >> "$STATE_FILE"
     fi
 }
@@ -102,10 +110,13 @@ fi
 # ------------------------------------------------------------------------------
 if [ "$DRY_RUN" -ne 1 ]; then
     mkdir -p "$OPT_TMP_DIR" 2>/dev/null
-    : > "$PROP_STATE_FILE"
-    for p in log.tag persist.log.tag debug.atrace.tags.enableflags pm.dexopt.bg-dexopt; do
-        echo "$p|$(getprop "$p" 2>/dev/null)" >> "$PROP_STATE_FILE"
-    done
+    _PREV_PBOOT="$(sed -n 's/^#boot_id=//p' "$PROP_STATE_FILE" 2>/dev/null | head -n 1)"
+    if [ ! -f "$PROP_STATE_FILE" ] || [ "$_PREV_PBOOT" != "$_CUR_BOOT" ]; then
+        printf '#boot_id=%s\n' "$_CUR_BOOT" > "$PROP_STATE_FILE"
+        for p in log.tag persist.log.tag debug.atrace.tags.enableflags pm.dexopt.bg-dexopt; do
+            echo "$p|$(getprop "$p" 2>/dev/null)" >> "$PROP_STATE_FILE"
+        done
+    fi
 fi
 set_prop_ram log.tag W
 set_prop_ram persist.log.tag W
@@ -113,7 +124,6 @@ set_prop_ram debug.atrace.tags.enableflags 0
 set_prop_ram pm.dexopt.bg-dexopt speed
 
 write_val /proc/sys/kernel/printk_ratelimit 5
-write_val /proc/sys/vm/block_dump 0
 write_val /sys/kernel/tracing/tracing_on 0
 write_val /sys/kernel/tracing/events/bpf_trace/bpf_trace_printk/enable 0
 

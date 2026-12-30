@@ -45,15 +45,16 @@ while IFS='|' read -r jail_dir jail_size jail_pkg; do
     jail_size="${jail_size:-64}"
     jail_dir=$(echo "$jail_dir" | tr -d ' ')
 
-    # Guard: only ever jail app private dirs, never system or /data/system
+    # Guard: strictly require /data/data/<pkg>/<subdir> (never root app data dir or '..')
     case "$jail_dir" in
-        /data/data/*) ;;
-        *) log_info "[SKIP] Refusing non-app dir: $jail_dir"; continue ;;
+        *..*) log_info "[SKIP] Refusing traversal path: $jail_dir"; continue ;;
+        /data/data/*/*) ;;
+        *) log_info "[SKIP] Refusing non-subdir or non-app dir: $jail_dir"; continue ;;
     esac
     [ -d "$jail_dir" ] || { log_info "[SKIP] Dir missing: $jail_dir"; continue; }
 
-    # Idempotency: already mounted?
-    if mount | grep -q " on $jail_dir "; then
+    # Idempotency: already mounted? Read init's mount table (/proc/1/mounts)
+    if grep -q " $jail_dir " /proc/1/mounts 2>/dev/null; then
         log_info "[OK] Already mounted: $jail_dir"
         n_skipped=$((n_skipped + 1))
         continue

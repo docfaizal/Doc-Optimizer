@@ -167,10 +167,16 @@ if [ -d /data/local/tmp ] || mkdir -p "$TMP_TEST/dl" 2>/dev/null; then
     JSON_OUT="$TMP_TEST/opt/state/engine_status.json"
     if [ -s "$JSON_OUT" ]; then
         if command -v python3 >/dev/null 2>&1; then
-            if python3 -m json.tool "$JSON_OUT" >/dev/null 2>&1; then
-                pass "harden.sh --boot --dry-run produced valid engine_status.json"
+            if python3 - "$JSON_OUT" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+by_key = {i["key"]: i["status"] for i in d.get("items", [])}
+assert by_key.get("whitelist.ksu_manager") == "APPLIED", f"B3 regression: whitelist.ksu_manager={by_key.get('whitelist.ksu_manager')}"
+PY
+            then
+                pass "harden.sh --boot --dry-run produced valid JSON & whitelist.ksu_manager=APPLIED"
             else
-                fail "engine_status.json is invalid JSON:"
+                fail "engine_status.json invalid or B3 MODDIR clobber regression:"
                 cat "$JSON_OUT"
             fi
         else

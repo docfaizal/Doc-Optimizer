@@ -8,6 +8,10 @@ val ksFilePath: String? = System.getenv("KEYSTORE_FILE")
 val ksPass: String? = System.getenv("KEYSTORE_PASSWORD")
 val ksAlias: String? = System.getenv("KEY_ALIAS")
 val hasReleaseSigning = !ksFilePath.isNullOrBlank() && !ksPass.isNullOrBlank() && !ksAlias.isNullOrBlank() && file(ksFilePath).exists()
+val requireReleaseSigning = System.getenv("REQUIRE_RELEASE_SIGNING") == "true"
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw GradleException("REQUIRE_RELEASE_SIGNING=true but KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS missing or unreadable!")
+}
 
 android {
     namespace = "com.poco.opthelper.next"

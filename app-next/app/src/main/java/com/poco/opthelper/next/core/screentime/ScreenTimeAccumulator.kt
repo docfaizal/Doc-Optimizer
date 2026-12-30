@@ -56,9 +56,10 @@ class ScreenTimeAccumulator(
     private var screenInteractive: Boolean = true
     private var keyguardShowing: Boolean = false
     private var activePkg: String? = null
+    private var activeClass: String? = null
     private var activeStartMs: Long = 0L
 
-    fun onEvent(eventType: Int, packageName: String, timestampMs: Long) {
+    fun onEvent(eventType: Int, packageName: String, timestampMs: Long, className: String = "") {
         when (eventType) {
             SCREEN_INTERACTIVE -> {
                 screenInteractive = true
@@ -94,12 +95,15 @@ class ScreenTimeAccumulator(
 
         when (eventType) {
             ACTIVITY_RESUMED -> {
+                val previousPkg = activePkg
                 closeActive(timestampMs)
                 // Only record foreground use while screen is on and unlocked
                 if (screenInteractive && !keyguardShowing) {
                     activePkg = packageName
+                    activeClass = className
                     activeStartMs = timestampMs
-                    if (timestampMs in queryStartMs until queryEndMs) {
+                    // Count an "app open" only when switching FROM a different package
+                    if (packageName != previousPkg && timestampMs in queryStartMs until queryEndMs) {
                         appOpenCount++
                         appLaunchCounts[packageName] = (appLaunchCounts[packageName] ?: 0) + 1
                         val h = hourOf(timestampMs)
@@ -109,7 +113,9 @@ class ScreenTimeAccumulator(
                 }
             }
             ACTIVITY_PAUSED, ACTIVITY_STOPPED -> {
-                if (activePkg == packageName) {
+                // Only close if BOTH package AND activity class match (avoids late A stopped killing B!)
+                val classMatches = className.isEmpty() || activeClass.isNullOrEmpty() || activeClass == className
+                if (activePkg == packageName && classMatches) {
                     closeActive(timestampMs)
                 }
             }
@@ -123,6 +129,7 @@ class ScreenTimeAccumulator(
     private fun closeActive(atMs: Long) {
         val pkg = activePkg ?: return
         activePkg = null
+        activeClass = null
         val from = maxOf(activeStartMs, queryStartMs)
         val to = minOf(atMs, queryEndMs)
         if (to <= from) return

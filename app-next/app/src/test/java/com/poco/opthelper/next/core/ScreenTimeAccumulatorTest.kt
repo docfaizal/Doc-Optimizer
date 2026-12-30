@@ -60,4 +60,26 @@ class ScreenTimeAccumulatorTest {
         assertEquals(2, acc.appLaunchCounts["com.example.chat"])
         assertEquals(1, acc.unlockCount)
     }
+
+    @Test
+    fun ignoresLateActivityStoppedFromPreviousActivityWithinSameApp() {
+        // B1 regression test: Activity A pauses -> Activity B resumes -> Activity A stops late!
+        val day = LocalDate.of(2026, 12, 30)
+        val endMs = day.plusDays(1).atStartOfDay(ist).toInstant().toEpochMilli()
+        val range = ScreenTimeRange.forLocalDate(day, ist, nowMs = endMs)
+        val acc = ScreenTimeAccumulator(range.startMs, range.endMs, ist)
+
+        val t0 = day.atTime(12, 0).atZone(ist).toInstant().toEpochMilli()
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_RESUMED, "com.example.app", t0, "com.example.app.ActivityA")
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_PAUSED, "com.example.app", t0 + 10_000L, "com.example.app.ActivityA")
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_RESUMED, "com.example.app", t0 + 10_100L, "com.example.app.ActivityB")
+        // Late STOPPED for ActivityA MUST NOT close ActivityB's 10-minute session!
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_STOPPED, "com.example.app", t0 + 10_400L, "com.example.app.ActivityA")
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_PAUSED, "com.example.app", t0 + 610_100L, "com.example.app.ActivityB")
+        acc.finish()
+
+        assertEquals(610_000L, acc.appDurationsMs["com.example.app"])
+        // Switching activities within the same package counts as 1 app open, not 2
+        assertEquals(1, acc.appLaunchCounts["com.example.app"])
+    }
 }

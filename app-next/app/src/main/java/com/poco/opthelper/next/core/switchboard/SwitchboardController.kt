@@ -13,6 +13,7 @@ data class SwitchboardState(
     val mobileDataOn: Boolean? = null,
     val dozeState: String = "UNKNOWN",
     val forceIdle: Boolean? = null,
+    val refreshMode60Hz: Boolean? = null,
     val hmaOssStatus: String = "UNKNOWN"
 )
 
@@ -37,6 +38,8 @@ class SwitchboardController(private val root: RootExecutor) {
             echo "DATA=${'$'}(settings get global mobile_data 2>/dev/null)"
             echo "DOZE=${'$'}(dumpsys deviceidle get deep 2>/dev/null)"
             echo "FORCE=${'$'}(dumpsys deviceidle get force 2>/dev/null)"
+            echo "SMART_FPS=${'$'}(settings get system is_smart_fps 2>/dev/null)"
+            echo "URR=${'$'}(settings get secure user_refresh_rate 2>/dev/null)"
             if [ -d /data/adb/modules/hma_oss_zygisk ]; then
               if [ -f /data/adb/modules/hma_oss_zygisk/disable ]; then echo "HMA=DISABLED"; else echo "HMA=ACTIVE"; fi
             else
@@ -59,6 +62,7 @@ class SwitchboardController(private val root: RootExecutor) {
             mobileDataOn = m["DATA"]?.let { it == "1" || it == "2" },
             dozeState = m["DOZE"]?.ifBlank { "UNKNOWN" } ?: "UNKNOWN",
             forceIdle = m["FORCE"]?.let { if (it == "true") true else if (it == "false") false else null },
+            refreshMode60Hz = if (m["SMART_FPS"] == "0" && m["URR"] == "60") true else if (m["SMART_FPS"] == "1" && m["URR"] == "120") false else null,
             hmaOssStatus = m["HMA"]?.ifBlank { "UNKNOWN" } ?: "UNKNOWN"
         )
     }
@@ -104,11 +108,20 @@ class SwitchboardController(private val root: RootExecutor) {
     suspend fun setMobileData(on: Boolean): Boolean =
         root.runScript("svc data ${if (on) "enable" else "disable"}").isSuccess
 
-    suspend fun messagingBoost(): Boolean =
-        root.runScript(
-            "am set-inactive false com.whatsapp; am set-inactive false com.whatsapp.w4b; " +
-                "am set-inactive false com.google.android.apps.messaging"
-        ).isSuccess
+    suspend fun messagingBoost(): Boolean {
+        // Fixed B2: correct arg order (`am set-inactive <pkg> false`) + lift bucket & bg ops
+        val script = """
+            for p in com.whatsapp com.whatsapp.w4b com.google.android.apps.messaging; do
+              if pm list packages 2>/dev/null | grep -q "^package:${'$'}p${'$'}"; then
+                am set-inactive "${'$'}p" false 2>/dev/null || true
+                am set-standby-bucket "${'$'}p" active 2>/dev/null || true
+                cmd appops set "${'$'}p" RUN_IN_BACKGROUND allow 2>/dev/null || true
+                cmd appops set "${'$'}p" RUN_ANY_IN_BACKGROUND allow 2>/dev/null || true
+              fi
+            done
+        """.trimIndent()
+        return root.runScript(script).isSuccess
+    }
 
     suspend fun setNightDoze(engage: Boolean): Boolean =
         root.runScript(if (engage) "dumpsys deviceidle force-idle deep" else "dumpsys deviceidle unforce").isSuccess

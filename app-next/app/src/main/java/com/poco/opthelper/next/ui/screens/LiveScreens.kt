@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.poco.opthelper.next.BuildConfig
 import com.poco.opthelper.next.core.maintain.CacheCapCodec
 import com.poco.opthelper.next.core.root.EngineItemStatus
@@ -185,7 +189,7 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
                 enabled = !ui.busy && ui.isRoot == true,
                 modifier = Modifier.fillMaxWidth(),
                 border = BorderStroke(1.dp, AmoledColors.Border)
-            ) { Text("DAILY SAVER (RESET TO DEFAULT)", color = AmoledColors.TextPrimary) }
+            ) { Text("DAILY SAVER (RE-APPLY OPTIMIZED)", color = AmoledColors.TextPrimary) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -273,6 +277,54 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
                 )
             }
         }
+
+        // Phase 4.5: Searchable AppOps Whitelist Picker
+        var showWl by remember { mutableStateOf(false) }
+        var wlSearch by remember { mutableStateOf("") }
+        AnimatedAmoledCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Protected Whitelist", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(
+                    onClick = {
+                        showWl = !showWl
+                        if (showWl && ui.whitelistApps.isEmpty()) vm.loadWhitelistApps()
+                    },
+                    enabled = !ui.busy && ui.isRoot == true,
+                    border = BorderStroke(1.dp, AmoledColors.Border)
+                ) { Text(if (showWl) "Hide" else "Manage", color = AmoledColors.TextPrimary) }
+            }
+            Text(
+                "Protected apps keep background push alive (auto-locks active IME, SMS, dialer, launcher & KSU manager).",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            AnimatedVisibility(visible = showWl) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = wlSearch,
+                        onValueChange = { wlSearch = it },
+                        placeholder = { Text("Search apps...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val filtered = ui.whitelistApps.filter {
+                        wlSearch.isBlank() || it.label.contains(wlSearch, true) || it.packageName.contains(wlSearch, true)
+                    }.take(30)
+                    filtered.forEach { item ->
+                        SwitchRow(
+                            label = item.label,
+                            subtitle = if (item.isLockedSystem) "${item.packageName} (locked)" else item.packageName,
+                            checked = item.isWhitelisted || item.isLockedSystem,
+                            enabled = !ui.busy && !item.isLockedSystem,
+                            onToggle = { vm.toggleWhitelistApp(item.packageName, it) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -328,9 +380,21 @@ fun UsageScreen(
     vm: MainViewModel
 ) {
     val context: Context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var selectedHour by remember { mutableStateOf<Int?>(null) }
     var search by remember { mutableStateOf("") }
     val accent = MaterialTheme.colorScheme.primary
+
+    // Auto-reload after returning from Usage Access Settings
+    DisposableEffect(lifecycleOwner, ui.screenTimeRange) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && ui.screenTimeState is ScreenTimeUiState.NeedsUsageAccess) {
+                vm.loadScreenTime(ui.screenTimeRange)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     ScreenShell(title = "Screen Time", subtitle = "Zero-drain UsageEvents instrument (IST-accurate)") {
         Row(
@@ -559,6 +623,38 @@ fun MaintainScreen(ui: MainUiState, vm: MainViewModel) {
                             selectedContainerColor = accent.copy(alpha = 0.2f),
                             selectedLabelColor = accent
                         )
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = { vm.runCacheTrimNow() },
+                enabled = !ui.busy && ui.isRoot == true && ui.cacheCapMb > 0,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, AmoledColors.Border)
+            ) { Text("Run Cache Trim Now (>${ui.cacheCapMb} MB)", color = AmoledColors.TextPrimary) }
+        }
+
+        AnimatedAmoledCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Write Jails (${ui.writeJails.size})", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(
+                    onClick = { vm.refreshWriteJails() },
+                    enabled = !ui.busy && ui.isRoot == true,
+                    border = BorderStroke(1.dp, AmoledColors.Border)
+                ) { Text("Refresh", color = AmoledColors.TextPrimary) }
+            }
+            if (ui.writeJails.isEmpty()) {
+                Text("No write jails configured in jails.list.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                ui.writeJails.forEach { jail ->
+                    MetricRow(
+                        label = "${jail.pkg.ifEmpty { jail.dir.substringAfterLast('/') }} (${jail.sizeMb} MB)",
+                        value = if (jail.mounted) "MOUNTED" else "NOT MOUNTED",
+                        state = if (jail.mounted) ControlState.APPLIED else ControlState.DRIFTED
                     )
                 }
             }

@@ -7,6 +7,10 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:name=".DocOptimizerApp"
@@ -36,6 +40,18 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".core.receivers.NightDozeAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".core.receivers.EngineUpdatedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.poco.opthelper.next.ENGINE_UPDATED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

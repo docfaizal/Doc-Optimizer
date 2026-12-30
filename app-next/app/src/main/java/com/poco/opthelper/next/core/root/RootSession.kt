@@ -88,6 +88,10 @@ object RootSession : RootExecutor {
                 if (!finished) {
                     process.destroyForcibly()
                     readerThread.join(1000L)
+                    // Clean up timed-out temp job file (B6 hygiene)
+                    try {
+                        ProcessBuilder("su", "-c", "rm -f $jobPath 2>/dev/null").start().waitFor(3L, TimeUnit.SECONDS)
+                    } catch (_: Exception) {}
                     return@withContext RootCommandResult(
                         exitCode = -1,
                         output = outBuf.toString(Charsets.UTF_8.name()),

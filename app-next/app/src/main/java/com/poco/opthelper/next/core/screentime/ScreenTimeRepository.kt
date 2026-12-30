@@ -76,6 +76,25 @@ class ScreenTimeRepository(
         }
     }
 
+    fun resolveProtectedPackages(): Set<String> {
+        val extras = mutableSetOf<String>()
+        resolveHomeLauncherPackage()?.let { extras.add(it) }
+        try {
+            val sms = android.provider.Telephony.Sms.getDefaultSmsPackage(context)
+            if (!sms.isNullOrBlank()) extras.add(sms)
+        } catch (_: Exception) {}
+        try {
+            val dialIntent = Intent(Intent.ACTION_DIAL)
+            packageManager.resolveActivity(dialIntent, 0)?.activityInfo?.packageName?.let { extras.add(it) }
+        } catch (_: Exception) {}
+        try {
+            val ime = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            val imePkg = ime?.substringBefore('/')?.trim()
+            if (!imePkg.isNullOrBlank()) extras.add(imePkg)
+        } catch (_: Exception) {}
+        return extras
+    }
+
     suspend fun loadDashboard(range: ScreenTimeRange): ScreenTimeUiState = withContext(Dispatchers.IO) {
         if (!hasUsageAccess()) return@withContext ScreenTimeUiState.NeedsUsageAccess
 
@@ -88,7 +107,7 @@ class ScreenTimeRepository(
                 val ev = UsageEvents.Event()
                 while (events.hasNextEvent()) {
                     events.getNextEvent(ev)
-                    acc.onEvent(ev.eventType, ev.packageName ?: "", ev.timeStamp)
+                    acc.onEvent(ev.eventType, ev.packageName ?: "", ev.timeStamp, ev.className ?: "")
                 }
             }
             acc.finish()
@@ -203,7 +222,8 @@ class ScreenTimeRepository(
         protectedExtras: Set<String> = emptySet()
     ): ApplyResult {
         val arb = arbiter ?: return ApplyResult.Error(packageName, "HardwareControlArbiter unavailable")
-        return arb.setPackageSuspended(packageName, suspend, protectedExtras)
+        val dynamicProtected = resolveProtectedPackages() + protectedExtras
+        return arb.setPackageSuspended(packageName, suspend, dynamicProtected)
     }
 
     private suspend fun preloadMetaAndIcons(packages: Collection<String>) = coroutineScope {
@@ -220,7 +240,8 @@ class ScreenTimeRepository(
                             iconCache.put(pkg, bmp)
                         }
                     } catch (_: Exception) {
-                        metaCache.put(pkg, AppMeta(pkg, false))
+                        // Safe default: treat unknown/unresolvable packages as system so Freeze is hidden
+                        metaCache.put(pkg, AppMeta(pkg, true))
                     }
                 }
             }

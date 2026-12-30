@@ -47,6 +47,7 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          REQUIRE_RELEASE_SIGNING: 'true'
         run: |
           KS_FILE="$RUNNER_TEMP/release.p12"
           echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS_FILE"

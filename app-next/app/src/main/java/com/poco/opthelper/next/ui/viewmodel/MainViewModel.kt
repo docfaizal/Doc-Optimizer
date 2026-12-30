@@ -9,8 +9,15 @@ import com.poco.opthelper.next.core.atlas.NodeProbeBackend
 import com.poco.opthelper.next.core.hardware.AuditEntry
 import com.poco.opthelper.next.core.hardware.HardwareControlArbiter
 import com.poco.opthelper.next.core.maintain.CacheCapStore
+import com.poco.opthelper.next.core.maintain.CacheTrimRunner
 import com.poco.opthelper.next.core.maintain.DexoptController
 import com.poco.opthelper.next.core.maintain.DexoptSummary
+import com.poco.opthelper.next.core.maintain.WhitelistAppItem
+import com.poco.opthelper.next.core.maintain.WhitelistController
+import com.poco.opthelper.next.core.maintain.WriteJailEntry
+import com.poco.opthelper.next.core.maintain.WriteJailViewer
+import com.poco.opthelper.next.core.receivers.EngineUpdatedReceiver
+import com.poco.opthelper.next.core.receivers.NightDozeAlarmReceiver
 import com.poco.opthelper.next.core.root.EngineClient
 import com.poco.opthelper.next.core.root.EngineStatus
 import com.poco.opthelper.next.core.root.RootSession
@@ -45,14 +52,20 @@ data class MainUiState(
     val screenTimeRange: ScreenTimeRangeType = ScreenTimeRangeType.TODAY,
     val screenTimeState: ScreenTimeUiState = ScreenTimeUiState.Loading,
     val auditEntries: List<AuditEntry> = emptyList(),
-    val refreshMode60Hz: Boolean = false
+    val refreshMode60Hz: Boolean = false,
+    val whitelistApps: List<WhitelistAppItem> = emptyList(),
+    val writeJails: List<WriteJailEntry> = emptyList()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
+    // B5 fix: capability cache populated through RootSession (never unprivileged java.io.File on /proc/sys/vm/*)
+    private val probedExists = mutableSetOf<String>()
+    private val probedReadable = mutableSetOf<String>()
+    private val probedWritable = mutableSetOf<String>()
     private val probeBackend = object : NodeProbeBackend {
-        override fun exists(path: String): Boolean = File(path).exists()
-        override fun readable(path: String): Boolean = File(path).canRead()
-        override fun writable(path: String): Boolean = File(path).exists()
+        override fun exists(path: String): Boolean = path in probedExists
+        override fun readable(path: String): Boolean = path in probedReadable
+        override fun writable(path: String): Boolean = path in probedWritable
     }
 
     val accentStore = AccentStore(application)
@@ -63,6 +76,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val switchboard = SwitchboardController(RootSession)
     private val dexopt = DexoptController(RootSession)
     private val cacheCapStore = CacheCapStore(application, RootSession)
+    private val cacheTrimRunner = CacheTrimRunner(RootSession)
+    private val whitelistController = WhitelistController(application, RootSession)
+    private val writeJailViewer = WriteJailViewer(RootSession)
     val screenTimeRepo = ScreenTimeRepository(application, arbiter)
 
     private val _ui = MutableStateFlow(MainUiState(cacheCapMb = cacheCapStore.loadLocal()))
@@ -73,6 +89,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshAll()
         loadScreenTime(ScreenTimeRangeType.TODAY)
+        viewModelScope.launch {
+            var last = 0L
+            EngineUpdatedReceiver.eventSeq.collect { seq ->
+                if (seq > last) {
+                    last = seq
+                    refreshAll()
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshRootCapabilities() {
+        val paths = ControlRegistry.ALL_CONTROLS
+            .filter { it.kind == com.poco.opthelper.next.core.atlas.ControlKind.SYSFS_PROC }
+            .map { it.target }
+        val script = buildString {
+            for (p in paths) {
+                append("E=0; R=0; W=0; [ -e '$p' ] && E=1; [ -r '$p' ] && R=1; [ -w '$p' ] && W=1; echo \"$p|\$E|\$R|\$W\"\n")
+            }
+        }
+        val res = RootSession.runScript(script, timeoutSeconds = 10L)
+        if (!res.isSuccess) return
+        probedExists.clear(); probedReadable.clear(); probedWritable.clear()
+        for (line in res.output.lineSequence()) {
+            val parts = line.trim().split("|")
+            if (parts.size == 4) {
+                val p = parts[0]
+                if (parts[1] == "1") probedExists.add(p)
+                if (parts[2] == "1") probedReadable.add(p)
+                if (parts[3] == "1") probedWritable.add(p)
+            }
+        }
     }
 
     fun selectAccent(option: AccentOption) {
@@ -97,10 +145,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
+            refreshRootCapabilities()
             val es = engine.readStatus()
             val tel = telemetryReader.readSnapshot()
             val sb = switchboard.readState()
             val capMb = cacheCapStore.loadWithRebootRecovery()
+            val jails = writeJailViewer.load()
             _ui.update {
                 it.copy(
                     isRoot = true,
@@ -108,7 +158,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     engineStatus = es,
                     telemetry = tel,
                     switchboard = sb,
+                    refreshMode60Hz = sb.refreshMode60Hz ?: it.refreshMode60Hz,
                     cacheCapMb = capMb,
+                    writeJails = jails,
                     auditEntries = arbiter.recentAudit()
                 )
             }
@@ -188,9 +240,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun runProfile(profile: String) = runBusy("Running $profile...") {
         val ok = when (profile) {
             "messaging" -> switchboard.messagingBoost()
-            "night_doze" -> switchboard.setNightDoze(true)
+            "night_doze" -> {
+                val ok = switchboard.setNightDoze(true)
+                if (ok) NightDozeAlarmReceiver.scheduleNext0700(getApplication())
+                ok
+            }
             "daily_saver" -> switchboard.dailySaver()
-            "exit_doze" -> switchboard.setNightDoze(false)
+            "exit_doze" -> {
+                NightDozeAlarmReceiver.cancel(getApplication())
+                switchboard.setNightDoze(false)
+            }
             else -> false
         }
         val sb = switchboard.readState()
@@ -243,6 +302,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 statusMessage = if (ok) "Cache cap saved persistently: ${if (capMb == 0) "Off" else "$capMb MB"}" else "Saved locally; root persist failed"
             )
         }
+    }
+
+    fun runCacheTrimNow() = runBusy("Trimming caches over cap...") {
+        val (_, msg) = cacheTrimRunner.trimOverCap(_ui.value.cacheCapMb)
+        _ui.update { it.copy(statusMessage = msg) }
+    }
+
+    fun loadWhitelistApps() = runBusy("Loading app whitelist...") {
+        val locked = screenTimeRepo.resolveProtectedPackages()
+        val apps = whitelistController.loadApps(locked)
+        _ui.update { it.copy(whitelistApps = apps, statusMessage = "Loaded ${apps.size} apps") }
+    }
+
+    fun toggleWhitelistApp(pkg: String, allow: Boolean) = runBusy("Updating whitelist...") {
+        val ok = whitelistController.setWhitelisted(pkg, allow)
+        val locked = screenTimeRepo.resolveProtectedPackages()
+        val apps = whitelistController.loadApps(locked)
+        _ui.update {
+            it.copy(
+                whitelistApps = apps,
+                statusMessage = if (ok) "$pkg ${if (allow) "protected" else "unprotected"}" else "Whitelist update failed"
+            )
+        }
+    }
+
+    fun refreshWriteJails() = runBusy("Checking write jails...") {
+        val jails = writeJailViewer.load()
+        _ui.update { it.copy(writeJails = jails, statusMessage = "Found ${jails.size} configured jail(s)") }
     }
 
     fun loadScreenTime(type: ScreenTimeRangeType) {
