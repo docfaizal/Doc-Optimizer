@@ -58,6 +58,7 @@ class ScreenTimeAccumulator(
     private var activePkg: String? = null
     private var activeClass: String? = null
     private var activeStartMs: Long = 0L
+    private var lastForegroundPkg: String? = null
 
     fun onEvent(eventType: Int, packageName: String, timestampMs: Long, className: String = "") {
         when (eventType) {
@@ -67,11 +68,13 @@ class ScreenTimeAccumulator(
             }
             SCREEN_NON_INTERACTIVE -> {
                 closeActive(timestampMs)
+                lastForegroundPkg = null
                 screenInteractive = false
                 return
             }
             KEYGUARD_SHOWN -> {
                 closeActive(timestampMs)
+                lastForegroundPkg = null
                 keyguardShowing = true
                 return
             }
@@ -87,6 +90,7 @@ class ScreenTimeAccumulator(
             }
             DEVICE_SHUTDOWN, DEVICE_STARTUP -> {
                 closeActive(timestampMs)
+                lastForegroundPkg = null
                 return
             }
         }
@@ -95,15 +99,16 @@ class ScreenTimeAccumulator(
 
         when (eventType) {
             ACTIVITY_RESUMED -> {
-                val previousPkg = activePkg
                 closeActive(timestampMs)
                 // Only record foreground use while screen is on and unlocked
                 if (screenInteractive && !keyguardShowing) {
+                    val samePkgContinuation = packageName == lastForegroundPkg
                     activePkg = packageName
                     activeClass = className
                     activeStartMs = timestampMs
+                    lastForegroundPkg = packageName
                     // Count an "app open" only when switching FROM a different package
-                    if (packageName != previousPkg && timestampMs in queryStartMs until queryEndMs) {
+                    if (!samePkgContinuation && timestampMs in queryStartMs until queryEndMs) {
                         appOpenCount++
                         appLaunchCounts[packageName] = (appLaunchCounts[packageName] ?: 0) + 1
                         val h = hourOf(timestampMs)
