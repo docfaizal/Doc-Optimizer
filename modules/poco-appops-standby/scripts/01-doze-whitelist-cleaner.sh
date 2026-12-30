@@ -49,8 +49,8 @@ is_protected_app() {
         if grep -q -x "$target" "/data/adb/modules/poco_appops_standby/whitelist.txt" 2>/dev/null; then
             return 0
         fi
-    elif [ -f "/data/local/tmp/poco_whitelist.txt" ]; then
-        if grep -q -x "$target" "/data/local/tmp/poco_whitelist.txt" 2>/dev/null; then
+    elif [ -f "/data/local/tmp/poco_optimizer/state/poco_whitelist.txt" ]; then
+        if grep -q -x "$target" "/data/local/tmp/poco_optimizer/state/poco_whitelist.txt" 2>/dev/null; then
             return 0
         fi
     fi

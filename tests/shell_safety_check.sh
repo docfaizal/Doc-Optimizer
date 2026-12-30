@@ -94,6 +94,22 @@ else
     fail "KSU-Next manager missing from whitelist.txt"
 fi
 
+# 6b. Confirm zero module/app files written directly to /data/local/tmp root
+tmp_root_hits="$(
+    for d in modules/poco-appops-standby modules/poco-x7pro-optimizer app-next/app/src; do
+        [ -d "$d" ] || continue
+        find "$d" -type f \( -name '*.sh' -o -name '*.kt' \) | sort | while read -r f; do
+            sed 's/^[[:space:]]*#.*//' "$f" | grep -n '/data/local/tmp/' | grep -v '/data/local/tmp/poco_optimizer' | sed "s|^|$f:|" || true
+        done
+    done
+)"
+if [ -z "$tmp_root_hits" ]; then
+    pass "Zero /data/local/tmp root paths outside /data/local/tmp/poco_optimizer/"
+else
+    fail "Found /data/local/tmp root paths outside poco_optimizer/:"
+    printf '%s\n' "$tmp_root_hits"
+fi
+
 # 7. Stubbed dry-run smoke test of harden.sh -> engine_status.json
 TMP_TEST="$(mktemp -d)"
 STUB_BIN="$TMP_TEST/bin"

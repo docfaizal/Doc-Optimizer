@@ -11,11 +11,13 @@ DRY_RUN=0
 OPT_STATE_DIR="/data/local/tmp/poco_optimizer/state"
 LOCK_DIR="$OPT_STATE_DIR/${MODNAME}.lock"
 
+OPT_LOG_DIR="/data/local/tmp/poco_optimizer/logs"
+mkdir -p "$OPT_LOG_DIR" 2>/dev/null
 if [ "$1" = "--dry-run" ]; then
     DRY_RUN=1
-    LOG_FILE="/data/local/tmp/${MODNAME}_dryrun.log"
+    LOG_FILE="$OPT_LOG_DIR/${MODNAME}_dryrun.log"
 else
-    LOG_FILE="/data/local/tmp/${MODNAME}.log"
+    LOG_FILE="$OPT_LOG_DIR/${MODNAME}.log"
 fi
 
 echo "=== [$MODNAME] Execution Started: $(date 2>/dev/null) (DRY_RUN=$DRY_RUN) ===" > "$LOG_FILE"

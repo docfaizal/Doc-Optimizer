@@ -31,7 +31,7 @@ if ! command -v log_info >/dev/null 2>&1; then
     }
 fi
 
-CFG_FILE="/data/local/tmp/poco_refresh_mode.cfg"
+CFG_FILE="/data/local/tmp/poco_optimizer/state/poco_refresh_mode.cfg"
 FAIL_COUNT=0
 DRY_RUN="${DRY_RUN:-0}"
 

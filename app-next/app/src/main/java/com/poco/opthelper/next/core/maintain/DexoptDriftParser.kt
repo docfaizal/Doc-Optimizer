@@ -68,7 +68,7 @@ class DexoptController(private val root: RootExecutor) {
             echo "===USER_PKGS==="
             echo "${'$'}PKGS"
             echo "===DEXOPT==="
-            dumpsys package dexopt 2>/dev/null | grep -E '^\s*\[[a-zA-Z0-9_.]+\]\s*$|\[status='
+            dumpsys package dexopt 2>/dev/null | grep -E '^[[:space:]]*\[[a-zA-Z0-9_.]+\][[:space:]]*$|\[status='
         """.trimIndent()
         val res = root.runScript(script, timeoutSeconds = 30L)
         if (!res.isSuccess || !res.output.contains("===DEXOPT===")) return null

@@ -6,7 +6,7 @@
 
 MODDIR="${0%/*}"
 MODNAME="$(basename "$MODDIR")"
-LOG_FILE="/data/local/tmp/${MODNAME}.log"
+LOG_FILE="/data/local/tmp/poco_optimizer/logs/${MODNAME}.log"
 
 echo "=================================================="
 echo " Poco X7 Pro - AppOps & Standby Dashboard"

@@ -29,11 +29,13 @@ for arg in "$@"; do
     esac
 done
 
-# Preserve established app-contract log path for legacy DriftGuard
+# All logs strictly under /data/local/tmp/poco_optimizer/logs/ (never tmp root)
+LOG_DIR="/data/local/tmp/poco_optimizer/logs"
+mkdir -p "$LOG_DIR" 2>/dev/null
 if [ "$DRY_RUN" -eq 1 ]; then
-    LOG_FILE="/data/local/tmp/${MODNAME}_dryrun.log"
+    LOG_FILE="$LOG_DIR/${MODNAME}_dryrun.log"
 else
-    LOG_FILE="/data/local/tmp/${MODNAME}.log"
+    LOG_FILE="$LOG_DIR/${MODNAME}.log"
 fi
 
 if [ ! -f "$MODDIR/scripts/lib.sh" ] || [ ! -f "$MODDIR/scripts/engine_lib.sh" ]; then

@@ -13,8 +13,8 @@
 
 MODDIR="${0%/*}"
 MODNAME="$(basename "$MODDIR")"
-LOG_FILE="/data/local/tmp/${MODNAME}.log"
-CFG_FILE="/data/local/tmp/poco_refresh_mode.cfg"
+LOG_FILE="/data/local/tmp/poco_optimizer/logs/${MODNAME}.log"
+CFG_FILE="/data/local/tmp/poco_optimizer/state/poco_refresh_mode.cfg"
 
 echo "=================================================="
 echo " Poco X7 Pro (rodin) Optimizer Dashboard"

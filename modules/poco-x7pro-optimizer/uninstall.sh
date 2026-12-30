@@ -39,4 +39,4 @@ if [ -f "$VM_STATE_FILE" ]; then
     rm -f "$VM_STATE_FILE"
 fi
 
-rm -f "/data/local/tmp/${MODNAME}.log" "/data/local/tmp/${MODNAME}_dryrun.log" 2>/dev/null
+rm -f "$OPT_TMP_DIR/logs/${MODNAME}.log" "$OPT_TMP_DIR/logs/${MODNAME}_dryrun.log" 2>/dev/null

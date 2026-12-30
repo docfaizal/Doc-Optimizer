@@ -31,7 +31,7 @@ interface RootExecutor {
 object RootSession : RootExecutor {
     const val INIT_ROOT_PREFIX = "/proc/1/root"
     const val STAGING_DIR = "/data/local/tmp/poco_optimizer/state"
-    const val LAST_JOB_FILE = "/data/local/tmp/poco_last_job.sh"
+    const val LAST_JOB_FILE = "/data/local/tmp/poco_optimizer/logs/last_job.sh"
 
     fun dataPathInInitNamespace(absolutePath: String): String {
         val clean = absolutePath.trim()
