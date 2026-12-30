@@ -81,7 +81,10 @@ is_whitelisted() {
         com.github.catfriend1.syncthingfork|\
         app.mihon|\
         com.miui.notes|\
-        com.poco.opthelper)
+        com.poco.opthelper|\
+        com.poco.opthelper.next|\
+        kqvdie.zeykvw.hpbcyd|\
+        app.morphe.android.gms)
             return 0
             ;;
         eu.kanade.tachiyomi.extension.*)
@@ -123,17 +126,42 @@ done
 #    Expected end-state per app: WAKE_LOCK/RUN_IN_BACKGROUND/RUN_ANY_IN_BACKGROUND/
 #    BOOT_COMPLETED = ignore, standby bucket = RESTRICTED. Any pre-existing
 #    deviation is logged as [DRIFT] (audit trail for the Insights tab).
+ENF_STATE_DIR="${ENGINE_STATE_DIR:-/data/local/tmp/poco_optimizer/state}"
+ENF_LIST="$ENF_STATE_DIR/appops_enforced.list"
+ENF_TMP="$ENF_LIST.tmp"
+if [ "$DRY_RUN" -eq 0 ]; then
+    mkdir -p "$ENF_STATE_DIR" 2>/dev/null
+    CUR_BOOT="$(tr -d '\r\n' < /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+    printf '#boot_id=%s\n' "${CUR_BOOT:-unknown}" > "$ENF_TMP" 2>/dev/null
+fi
+
 ALL_THIRD_PARTY="$(pm list packages -3 2>/dev/null | sed 's/package://')"
 for pkg in $ALL_THIRD_PARTY; do
     if is_whitelisted "$pkg"; then
         log_info "[PROTECTED] Preserved on default appops: $pkg"
     else
         PRE_CUR="$(cmd appops get "$pkg" RUN_ANY_IN_BACKGROUND 2>/dev/null | head -n 1 | sed 's/.*: //;s/;.*//')"
+        DRIFTED_NOW=0
         if [ -n "$PRE_CUR" ] && [ "$PRE_CUR" != "ignore" ]; then
             log_info "[DRIFT] $pkg RUN_ANY_IN_BACKGROUND was '$PRE_CUR' (re-asserting)"
+            DRIFTED_NOW=1
         fi
         safe_appops_freeze "$pkg"
+        if [ "$DRY_RUN" -eq 0 ]; then
+            if [ "$DRIFTED_NOW" -eq 1 ]; then
+                POST_CUR="$(cmd appops get "$pkg" RUN_ANY_IN_BACKGROUND 2>/dev/null | head -n 1 | sed 's/.*: //;s/;.*//')"
+                if [ -n "$POST_CUR" ] && [ "$POST_CUR" != "ignore" ]; then
+                    log_info "[WARN] $pkg RUN_ANY_IN_BACKGROUND stayed '$POST_CUR' after freeze"
+                fi
+            fi
+            echo "$pkg" >> "$ENF_TMP" 2>/dev/null
+        fi
     fi
 done
+
+if [ "$DRY_RUN" -eq 0 ] && [ -f "$ENF_TMP" ]; then
+    mv -f "$ENF_TMP" "$ENF_LIST" 2>/dev/null
+    chmod 0644 "$ENF_LIST" 2>/dev/null
+fi
 
 log_info "[OK] AppOps background standby enforcement complete"

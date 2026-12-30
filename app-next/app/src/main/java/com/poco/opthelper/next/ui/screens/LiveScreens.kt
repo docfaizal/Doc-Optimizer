@@ -218,7 +218,7 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
                         sbm?.requestAddTileService(
                             cn,
                             "Night Doze",
-                            Icon.createWithResource(context, R.drawable.ic_launcher_foreground),
+                            Icon.createWithResource(context, R.drawable.ic_night_doze_moon),
                             context.mainExecutor
                         ) {}
                     },
@@ -334,6 +334,11 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
             Text("AppOps Enforcement Check", style = MaterialTheme.typography.titleMedium)
             MetricRow("Enforced (No Drift)", audit?.enforcedCount?.toString() ?: "—")
             MetricRow("Whitelisted", whitelisted.size.toString())
+            MetricRow(
+                "OS-Exempt / Widget",
+                audit?.osExempt?.size?.toString() ?: "—",
+                if ((audit?.osExempt?.size ?: 0) > 0) ControlState.HAL_OWNED else null
+            )
             MetricRow(
                 "Drifted Apps",
                 audit?.drifted?.size?.toString() ?: "—",
@@ -452,6 +457,19 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                 audit.drifted.isEmpty() -> Text("All non-whitelisted user apps match enforced AppOps & bucket.", style = MaterialTheme.typography.bodyMedium)
                 else -> audit.drifted.forEach { d ->
                     MetricRow(d.packageName.substringAfterLast('.'), d.summary, ControlState.DRIFTED)
+                }
+            }
+        }
+
+        if (audit != null && audit.osExempt.isNotEmpty()) {
+            AnimatedAmoledCard {
+                Text("OS-Exempt / Active Widgets (${audit.osExempt.size})", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "All 3 background AppOps are enforced (ignore). Android keeps these buckets active for Doze exemption or bound home-screen widgets.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                audit.osExempt.forEach { e ->
+                    MetricRow(e.packageName.substringAfterLast('.'), e.reason, ControlState.HAL_OWNED)
                 }
             }
         }

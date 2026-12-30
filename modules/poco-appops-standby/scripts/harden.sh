@@ -215,6 +215,30 @@ case "$MODE" in
                 sleep 15
                 _k=$((_k + 1))
             done
+            # Re-clean Doze whitelist (HyperOS 3 repopulates msa/account/weather2 after soft-reboot)
+            if [ -f "$MODDIR/scripts/01-doze-whitelist-cleaner.sh" ]; then
+                engine_log "[SETTLE_RECHECK] Re-running 01-doze-whitelist-cleaner.sh"
+                ( . "$MODDIR/scripts/01-doze-whitelist-cleaner.sh" )
+            fi
+            # Fast delta AppOps re-assert: only re-freeze non-whitelisted -3 apps that drifted to allow
+            _reasserted=0
+            _wl_file="$MODDIR/whitelist.txt"
+            for _p in $(pm list packages -3 2>/dev/null | sed 's/^package://'); do
+                [ -z "$_p" ] && continue
+                if [ -r "$_wl_file" ] && grep -qx "$_p" "$_wl_file" 2>/dev/null; then
+                    continue
+                fi
+                _wl_op="$(cmd appops get "$_p" WAKE_LOCK 2>/dev/null | head -n 1)"
+                _rib_op="$(cmd appops get "$_p" RUN_IN_BACKGROUND 2>/dev/null | head -n 1)"
+                _raib_op="$(cmd appops get "$_p" RUN_ANY_IN_BACKGROUND 2>/dev/null | head -n 1)"
+                case "$_wl_op$_rib_op$_raib_op" in
+                    *allow*)
+                        safe_appops_freeze "$_p"
+                        _reasserted=$((_reasserted + 1))
+                        ;;
+                esac
+            done
+            engine_log "[SETTLE_RECHECK] AppOps delta re-asserted $_reasserted app(s)"
             verify_runtime_controls 1
             FINAL_PHASE="BOOT_SETTLED"
         else

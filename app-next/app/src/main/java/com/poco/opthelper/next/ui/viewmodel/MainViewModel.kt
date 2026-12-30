@@ -335,7 +335,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 appOpsAudit = summary,
                 statusMessage = if (summary != null) {
-                    "AppOps scan: ${summary.enforcedCount} enforced • ${summary.drifted.size} drifted"
+                    val exemptNote = if (summary.osExempt.isNotEmpty()) " • ${summary.osExempt.size} exempt/widget" else ""
+                    "AppOps scan: ${summary.enforcedCount} enforced • ${summary.drifted.size} drifted$exemptNote"
                 } else {
                     "AppOps scan failed"
                 }

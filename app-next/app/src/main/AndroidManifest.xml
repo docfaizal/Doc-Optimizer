@@ -32,7 +32,7 @@
         <service
             android:name=".core.receivers.NightDozeTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_night_doze_moon"
             android:label="Night Doze"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

@@ -2,6 +2,7 @@ package com.poco.opthelper.next.core
 
 import com.poco.opthelper.next.core.appops.AppOpsDriftParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppOpsDriftParserTest {
@@ -17,10 +18,41 @@ class AppOpsDriftParserTest {
         val summary = AppOpsDriftParser.parse(raw, setOf("org.telegram.plus"))
         assertEquals(1, summary.whitelistedCount)
         assertEquals(1, summary.enforcedCount)
+        assertEquals(0, summary.osExempt.size)
         assertEquals(2, summary.drifted.size)
         assertEquals("com.example.active", summary.drifted[0].packageName)
         assertEquals(listOf("bucket=10"), summary.drifted[0].reasons)
         assertEquals("com.example.drift", summary.drifted[1].packageName)
         assertEquals(listOf("RUN_ANY_BG=allow"), summary.drifted[1].reasons)
+    }
+
+    @Test
+    fun classifiesDozeExemptAndWidgetAppsSeparatelyWhenOpsAreEnforced() {
+        val raw = """
+            com.miui.weather2|WAKE_LOCK: ignore|RUN_IN_BACKGROUND: ignore|RUN_ANY_IN_BACKGROUND: ignore|5
+            moe.shizuku.privileged.api|WAKE_LOCK: ignore|RUN_IN_BACKGROUND: ignore|RUN_ANY_IN_BACKGROUND: ignore|5
+            io.github.docfaizal.amoledweather|WAKE_LOCK: ignore|RUN_IN_BACKGROUND: ignore|RUN_ANY_IN_BACKGROUND: ignore|10
+            com.stuff.todo|WAKE_LOCK: ignore|RUN_IN_BACKGROUND: ignore|RUN_ANY_IN_BACKGROUND: ignore|10
+            com.widget.badop|WAKE_LOCK: ignore|RUN_IN_BACKGROUND: ignore|RUN_ANY_IN_BACKGROUND: allow|10
+            com.new.app|WAKE_LOCK: ignore|RUN_IN_BACKGROUND: allow|RUN_ANY_IN_BACKGROUND: allow|10
+        """.trimIndent()
+
+        val summary = AppOpsDriftParser.parse(
+            rawOutput = raw,
+            whitelist = emptySet(),
+            dozeExemptPkgs = setOf("com.miui.weather2", "moe.shizuku.privileged.api"),
+            widgetPkgs = setOf("io.github.docfaizal.amoledweather", "com.stuff.todo", "com.widget.badop"),
+            enforcedThisSession = setOf("com.miui.weather2", "moe.shizuku.privileged.api", "io.github.docfaizal.amoledweather", "com.stuff.todo", "com.widget.badop")
+        )
+
+        assertEquals(4, summary.osExempt.size)
+        assertEquals(2, summary.drifted.size)
+        // Newly installed app sorts first and is tagged isNewInstall
+        assertEquals("com.new.app", summary.drifted[0].packageName)
+        assertTrue(summary.drifted[0].isNewInstall)
+        assertTrue(summary.drifted[0].summary.startsWith("NEW APP"))
+        // Widget app with an ALLOW op must STILL be flagged DRIFTED
+        assertEquals("com.widget.badop", summary.drifted[1].packageName)
+        assertEquals(listOf("RUN_ANY_BG=allow", "bucket=10"), summary.drifted[1].reasons)
     }
 }

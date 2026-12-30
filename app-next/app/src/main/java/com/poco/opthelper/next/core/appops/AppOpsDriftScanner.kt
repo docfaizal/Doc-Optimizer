@@ -5,27 +5,49 @@ import com.poco.opthelper.next.core.root.RootExecutor
 
 data class DriftedAppEntry(
     val packageName: String,
-    val reasons: List<String>
+    val reasons: List<String>,
+    val isNewInstall: Boolean = false
 ) {
-    val summary: String get() = reasons.joinToString(", ")
+    val summary: String get() = buildString {
+        if (isNewInstall) append("NEW APP • ")
+        append(reasons.joinToString(", "))
+    }
 }
+
+data class ExemptAppEntry(
+    val packageName: String,
+    val reason: String
+)
 
 data class AppOpsAuditSummary(
     val totalUserApps: Int,
     val whitelistedCount: Int,
     val enforcedCount: Int,
-    val drifted: List<DriftedAppEntry>
+    val drifted: List<DriftedAppEntry>,
+    val osExempt: List<ExemptAppEntry> = emptyList()
 )
 
 /**
  * Pure-Kotlin parser for batched AppOps + standby-bucket verification lines.
  * Format per line: `PKG|WL_MODE|RIB_MODE|RAIB_MODE|BUCKET`
+ *
+ * Apps whose 3 background AppOps are all enforced (`ignore`) but whose standby
+ * bucket is pinned low by Android (bucket=5 Doze-exempt or bucket=10 with a
+ * bound home-screen widget) are reported under `osExempt` instead of `drifted`.
  */
 object AppOpsDriftParser {
-    fun parse(rawOutput: String, whitelist: Set<String>): AppOpsAuditSummary {
+    fun parse(
+        rawOutput: String,
+        whitelist: Set<String>,
+        dozeExemptPkgs: Set<String> = emptySet(),
+        widgetPkgs: Set<String> = emptySet(),
+        enforcedThisSession: Set<String> = emptySet()
+    ): AppOpsAuditSummary {
         var total = 0
         var enforced = 0
         val drifted = ArrayList<DriftedAppEntry>()
+        val osExempt = ArrayList<ExemptAppEntry>()
+        val hasSessionList = enforcedThisSession.isNotEmpty()
 
         for (rawLine in rawOutput.lineSequence()) {
             val line = rawLine.trim()
@@ -41,17 +63,27 @@ object AppOpsDriftParser {
             val raib = parts[3].trim()
             val bucket = parts[4].trim().toIntOrNull()
 
-            val reasons = ArrayList<String>()
-            if (wl.contains("allow")) reasons.add("WAKE_LOCK=allow")
-            if (rib.contains("allow")) reasons.add("RUN_IN_BG=allow")
-            if (raib.contains("allow")) reasons.add("RUN_ANY_BG=allow")
-            // HyperOS buckets: 40=RESTRICTED, 45=RARE (acceptable); <=30=ACTIVE/WORKING/FREQUENT (drifted)
-            if (bucket != null && bucket <= 30) reasons.add("bucket=$bucket")
+            val opReasons = ArrayList<String>()
+            if (wl.contains("allow")) opReasons.add("WAKE_LOCK=allow")
+            if (rib.contains("allow")) opReasons.add("RUN_IN_BG=allow")
+            if (raib.contains("allow")) opReasons.add("RUN_ANY_BG=allow")
 
-            if (reasons.isEmpty()) {
-                enforced++
+            val isNew = hasSessionList && pkg !in enforcedThisSession
+
+            if (opReasons.isNotEmpty()) {
+                if (bucket != null && bucket <= 30) opReasons.add("bucket=$bucket")
+                drifted.add(DriftedAppEntry(pkg, opReasons, isNewInstall = isNew))
+            } else if (bucket != null && bucket <= 30) {
+                when {
+                    bucket == 5 || pkg in dozeExemptPkgs ->
+                        osExempt.add(ExemptAppEntry(pkg, "Doze-exempt (bucket=$bucket)"))
+                    pkg in widgetPkgs ->
+                        osExempt.add(ExemptAppEntry(pkg, "Active widget (bucket=$bucket)"))
+                    else ->
+                        drifted.add(DriftedAppEntry(pkg, listOf("bucket=$bucket"), isNewInstall = isNew))
+                }
             } else {
-                drifted.add(DriftedAppEntry(pkg, reasons))
+                enforced++
             }
         }
 
@@ -59,7 +91,8 @@ object AppOpsDriftParser {
             totalUserApps = total + whitelist.size,
             whitelistedCount = whitelist.size,
             enforcedCount = enforced,
-            drifted = drifted.sortedBy { it.packageName }
+            drifted = drifted.sortedWith(compareByDescending<DriftedAppEntry> { it.isNewInstall }.thenBy { it.packageName }),
+            osExempt = osExempt.sortedBy { it.packageName }
         )
     }
 }
@@ -67,13 +100,27 @@ object AppOpsDriftParser {
 class AppOpsDriftScanner(private val root: RootExecutor) {
     companion object {
         const val WHITELIST_FILE = "/data/adb/modules/poco_appops_standby/whitelist.txt"
+        const val ENFORCED_STATE_FILE = "/data/local/tmp/poco_optimizer/state/appops_enforced.list"
     }
 
     suspend fun scan(): AppOpsAuditSummary? {
         val script = """
             WL_FILE="$WHITELIST_FILE"
+            ENF_FILE="$ENFORCED_STATE_FILE"
             echo "===WL==="
             [ -r "${'$'}WL_FILE" ] && cat "${'$'}WL_FILE" || true
+            echo "===DOZE_WL==="
+            dumpsys deviceidle whitelist 2>/dev/null | grep '^user,' | cut -d',' -f2 || true
+            echo "===WIDGETS==="
+            dumpsys appwidget 2>/dev/null | awk '/^Widgets:/{f=1} /^Hosts:/{f=0} f' | sed -n 's/.*ComponentInfo{\([^/]*\)\/.*/\1/p' | sort -u || true
+            echo "===ENFORCED==="
+            CUR_BOOT="${'$'}(tr -d '\r\n' < /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+            if [ -r "${'$'}ENF_FILE" ] && [ -n "${'$'}CUR_BOOT" ]; then
+              HDR="${'$'}(head -n 1 "${'$'}ENF_FILE" 2>/dev/null | tr -d '\r\n')"
+              if [ "${'$'}HDR" = "#boot_id=${'$'}CUR_BOOT" ]; then
+                tail -n +2 "${'$'}ENF_FILE" 2>/dev/null || true
+              fi
+            fi
             echo "===APPS==="
             for p in ${'$'}(pm list packages -3 2>/dev/null | sed 's/^package://'); do
               [ -z "${'$'}p" ] && continue
@@ -88,10 +135,17 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
 
         val res = root.runScript(script, timeoutSeconds = 55L)
         if (!res.isSuccess || !res.output.contains("===APPS===")) return null
-        val wlSet = res.output.substringAfter("===WL===").substringBefore("===APPS===")
-            .lineSequence().map { it.trim() }.filter { it.contains(".") }.toSet()
+        fun section(start: String, end: String): Set<String> {
+            if (!res.output.contains(start) || !res.output.contains(end)) return emptySet()
+            return res.output.substringAfter(start).substringBefore(end)
+                .lineSequence().map { it.trim() }.filter { it.contains(".") && !it.startsWith("#") }.toSet()
+        }
+        val wlSet = section("===WL===", "===DOZE_WL===")
+        val dozeSet = section("===DOZE_WL===", "===WIDGETS===")
+        val widgetSet = section("===WIDGETS===", "===ENFORCED===")
+        val enforcedSet = section("===ENFORCED===", "===APPS===")
         val appLines = res.output.substringAfter("===APPS===")
-        return AppOpsDriftParser.parse(appLines, wlSet)
+        return AppOpsDriftParser.parse(appLines, wlSet, dozeSet, widgetSet, enforcedSet)
     }
 
     suspend fun reRestrictDrifted(packages: List<String>): Pair<Int, String> {
@@ -99,6 +153,13 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
         if (safe.isEmpty()) return 0 to "No drifted apps to re-restrict."
         val script = buildString {
             append("FIXED=0\n")
+            append("ENF_FILE=\"$ENFORCED_STATE_FILE\"\n")
+            append("mkdir -p \"/data/local/tmp/poco_optimizer/state\" 2>/dev/null || true\n")
+            append("CUR_BOOT=\"\$(tr -d '\\r\\n' < /proc/sys/kernel/random/boot_id 2>/dev/null || true)\"\n")
+            append("if [ -n \"\$CUR_BOOT\" ]; then\n")
+            append("  HDR=\"\$(head -n 1 \"\$ENF_FILE\" 2>/dev/null | tr -d '\\r\\n')\"\n")
+            append("  if [ \"\$HDR\" != \"#boot_id=\$CUR_BOOT\" ]; then printf '#boot_id=%s\\n' \"\$CUR_BOOT\" > \"\$ENF_FILE\"; fi\n")
+            append("fi\n")
             for (pkg in safe) {
                 append("cmd appops set '$pkg' WAKE_LOCK ignore 2>/dev/null || true\n")
                 append("cmd appops set '$pkg' RUN_IN_BACKGROUND ignore 2>/dev/null || true\n")
@@ -106,6 +167,7 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
                 append("cmd appops set '$pkg' BOOT_COMPLETED ignore 2>/dev/null || true\n")
                 append("am set-standby-bucket '$pkg' restricted 2>/dev/null || true\n")
                 append("am set-inactive '$pkg' true 2>/dev/null || true\n")
+                append("grep -qx '$pkg' \"\$ENF_FILE\" 2>/dev/null || echo '$pkg' >> \"\$ENF_FILE\"\n")
                 append("FIXED=\$((FIXED + 1))\n")
             }
             append("echo \"FIXED=\$FIXED\"\n")
