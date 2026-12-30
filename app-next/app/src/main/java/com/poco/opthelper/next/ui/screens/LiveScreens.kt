@@ -298,7 +298,7 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
                 ) { Text(if (showWl) "Hide" else "Manage", color = AmoledColors.TextPrimary) }
             }
             Text(
-                "Protected apps keep background push alive (auto-locks active IME, SMS, dialer, launcher & KSU manager).",
+                "Only checked apps stay protected from AppOps/Standby restrictions. (Your keyboard/SMS/dialer/launcher are only shielded from accidental Freeze, not auto-whitelisted.)",
                 style = MaterialTheme.typography.bodyMedium
             )
             AnimatedVisibility(visible = showWl) {

@@ -17,7 +17,6 @@ import com.poco.opthelper.next.core.maintain.WhitelistController
 import com.poco.opthelper.next.core.maintain.WriteJailEntry
 import com.poco.opthelper.next.core.maintain.WriteJailViewer
 import com.poco.opthelper.next.core.receivers.EngineUpdatedReceiver
-import com.poco.opthelper.next.core.receivers.NightDozeAlarmReceiver
 import com.poco.opthelper.next.core.root.EngineClient
 import com.poco.opthelper.next.core.root.EngineStatus
 import com.poco.opthelper.next.core.root.RootSession
@@ -239,16 +238,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun runProfile(profile: String) = runBusy("Running $profile...") {
         val ok = when (profile) {
             "messaging" -> switchboard.messagingBoost()
-            "night_doze" -> {
-                val ok = switchboard.setNightDoze(true)
-                if (ok) NightDozeAlarmReceiver.scheduleNext0700(getApplication())
-                ok
-            }
+            "night_doze" -> switchboard.setNightDoze(true)
             "daily_saver" -> switchboard.dailySaver()
-            "exit_doze" -> {
-                NightDozeAlarmReceiver.cancel(getApplication())
-                switchboard.setNightDoze(false)
-            }
+            "exit_doze" -> switchboard.setNightDoze(false)
             else -> false
         }
         val sb = switchboard.readState()
@@ -309,15 +301,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadWhitelistApps() = runBusy("Loading app whitelist...") {
-        val locked = screenTimeRepo.resolveProtectedPackages()
-        val apps = whitelistController.loadApps(locked)
+        // Only lock core AppOps/root-manager entries — NOT keyboard/SMS/dialer/launcher
+        val apps = whitelistController.loadApps(emptySet())
         _ui.update { it.copy(whitelistApps = apps, statusMessage = "Loaded ${apps.size} apps") }
     }
 
     fun toggleWhitelistApp(pkg: String, allow: Boolean) = runBusy("Updating whitelist...") {
         val ok = whitelistController.setWhitelisted(pkg, allow)
-        val locked = screenTimeRepo.resolveProtectedPackages()
-        val apps = whitelistController.loadApps(locked)
+        val apps = whitelistController.loadApps(emptySet())
         _ui.update {
             it.copy(
                 whitelistApps = apps,

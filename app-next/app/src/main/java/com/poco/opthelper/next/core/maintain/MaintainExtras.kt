@@ -46,7 +46,8 @@ class WhitelistController(
                 packageName = pkg,
                 label = label,
                 isWhitelisted = pkg in wlSet,
-                isLockedSystem = pkg in SafetyPolicy.PROTECTED_PACKAGES || pkg in lockedExtras
+                // Keep only KSU manager & Doc Optimizer itself locked in the AppOps picker
+                isLockedSystem = pkg in setOf("com.poco.opthelper", "com.poco.opthelper.next", "kqvdie.zeykvw.hpbcyd") || pkg in lockedExtras
             )
         }.sortedWith(compareByDescending<WhitelistAppItem> { it.isWhitelisted }.thenBy { it.label.lowercase() })
     }
