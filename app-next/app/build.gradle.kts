@@ -21,8 +21,8 @@ android {
         applicationId = "com.poco.opthelper.next"
         minSdk = 29
         targetSdk = 35
-        versionCode = 205
-        versionName = "2.0.5-tr1"
+        versionCode = 206
+        versionName = "2.0.6"
     }
 
     signingConfigs {
@@ -39,8 +39,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {

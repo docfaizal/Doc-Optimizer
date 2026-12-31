@@ -64,5 +64,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: "Doc Optimizer Next ${{ github.ref_name }} (Stable)"
+          prerelease: false
+          make_latest: "true"
           files: release_out/*
           generate_release_notes: true
