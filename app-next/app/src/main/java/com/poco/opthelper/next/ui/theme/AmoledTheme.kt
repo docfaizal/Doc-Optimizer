@@ -24,67 +24,65 @@ object AmoledColors {
     val StatusUnknown = Color(0xFF707075)
 }
 
+// No hardcoded colors inside TextStyle so Material 3 LocalContentColor works properly
+// on filled buttons (e.g. black text on White accent button), chips, and cards.
 private val AmoledTypography = Typography(
     headlineSmall = TextStyle(
-        fontSize = 22.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = AmoledColors.TextPrimary,
-        letterSpacing = (-0.3).sp,
-        lineHeight = 28.sp
+        fontSize = 24.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp,
+        lineHeight = 30.sp
     ),
     titleLarge = TextStyle(
         fontSize = 20.sp,
         fontWeight = FontWeight.Bold,
-        color = AmoledColors.TextPrimary,
-        letterSpacing = (-0.2).sp,
-        lineHeight = 26.sp
+        letterSpacing = (-0.3).sp,
+        lineHeight = 26.sp,
+        fontFeatureSettings = "tnum"
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,
-        color = AmoledColors.TextPrimary,
+        letterSpacing = (-0.1).sp,
         lineHeight = 22.sp
     ),
     titleSmall = TextStyle(
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
-        color = AmoledColors.TextPrimary,
-        lineHeight = 19.sp
+        lineHeight = 19.sp,
+        fontFeatureSettings = "tnum"
     ),
     bodyLarge = TextStyle(
         fontSize = 15.sp,
-        fontWeight = FontWeight.Normal,
-        color = AmoledColors.TextPrimary,
+        fontWeight = FontWeight.Medium,
         lineHeight = 21.sp
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
         fontWeight = FontWeight.Normal,
-        color = AmoledColors.TextSecondary,
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
         fontSize = 13.sp,
         fontWeight = FontWeight.Normal,
-        color = AmoledColors.TextMuted,
         lineHeight = 18.sp
     ),
     labelLarge = TextStyle(
-        fontSize = 13.5.sp,
-        fontWeight = FontWeight.Medium,
-        color = AmoledColors.TextPrimary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.1.sp,
         lineHeight = 18.sp
     ),
     labelMedium = TextStyle(
         fontSize = 12.5.sp,
         fontWeight = FontWeight.Medium,
-        color = AmoledColors.TextSecondary,
-        lineHeight = 16.sp
+        letterSpacing = 0.15.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum"
     ),
     labelSmall = TextStyle(
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
-        color = AmoledColors.TextMuted,
         letterSpacing = 0.2.sp,
         lineHeight = 16.sp
     )

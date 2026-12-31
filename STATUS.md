@@ -1,4 +1,4 @@
-# Doc Optimizer Next — Live Status (`kotlin-temproot`)
+# Doc Optimizer Next - Live Status (`kotlin-temproot`)
 
 **Last Updated:** 2026-12-31 23:56 IST  
 **Branch:** `kotlin-temproot` (temporary-root track)  
@@ -15,10 +15,10 @@ Verified read-only on connected device (`uid=0`, `u:r:ksu:s0`, `SELinux=1`, `up 
 
 | Metric | Live Value |
 |---|---|
-| Engine Phase | `BOOT_SETTLED` (`104s`) — **`12/12 APPLIED, 0 drifted, 0 halOwned, 0 unsupported`** |
+| Engine Phase | `BOOT_SETTLED` (`104s`) - **`12/12 APPLIED, 0 drifted, 0 halOwned, 0 unsupported`** |
 | Runtime Controls | `dynamic_island_blur=0`, `disable_window_blurs=1`, `swappiness=60`, `page-cluster=0`, `log.tag=W` |
 | Theme Manager | `com.android.thememanager` disabled (`0` CPU, `0` ThemeReceiver/LoaderTask stalls) |
-| Doze User Whitelist | `14` entries — **all 14 match `whitelist.txt`**, **`0` stray entries** |
+| Doze User Whitelist | `14` entries - **all 14 match `whitelist.txt`**, **`0` stray entries** |
 | AppOps Audit (104 non-whitelisted `-3` apps) | **`97` enforced**, **`5` cooldown** (`u-mb`/`u-ui`/`u-si`, all ops `ignore`), **`2` OS-exempt widgets** (all ops `ignore`), **`0` drifted** |
 | Battery (across ~45.7h w/ partial charges) | **SOT `19h 56m`** (`~9.4%/hr` active), **Screen-off `25h 47m`** (`~0.66%/hr` idle), **Deep Sleep `93.4%`** |
 | CPU | `768% / 800%` idle; `miui.daemon` `~0.2%`, `powerkeeper` `~0.1%`, `securitycenter` `~0.05%` avg over 29h |
@@ -29,7 +29,7 @@ Verified read-only on connected device (`uid=0`, `u:r:ksu:s0`, `SELinux=1`, `up 
 
 ## 2. Safety & Storage Checklist
 
-- Zero physical partition writes (`rw`, `remount`, `dd`, `/dev/block/*`, `flash_image`, etc.) — enforced by `tests/shell_safety_check.sh`.
+- Zero physical partition writes (`rw`, `remount`, `dd`, `/dev/block/*`, `flash_image`, etc.) - enforced by `tests/shell_safety_check.sh`.
 - Zero `drop_caches`, zero `wfc_ims_mode=0`, zero `zram0` rebuilds, zero `bypass_charging`, zero VoWiFi.
 - Zero `INTERNET` permission, zero background services, zero AlarmManager alarms in `com.poco.opthelper.next`.
 - All v2 logs and state strictly under `/data/local/tmp/poco_optimizer/{logs,state}/` (enforced by CI check `6b`).

@@ -4,7 +4,7 @@ import com.poco.opthelper.next.core.root.RootExecutor
 
 /**
  * Isolated read-only telemetry snapshot.
- * Every field is nullable — unreadable/missing nodes report null ("UNKNOWN" / "—"),
+ * Every field is nullable - unreadable/missing nodes report null ("UNKNOWN" / "-"),
  * never fake zeroes or fabricated green states.
  */
 data class CpuClusterReading(

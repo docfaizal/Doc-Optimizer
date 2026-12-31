@@ -33,7 +33,7 @@ data class BatteryDrainReport(
         }
 
     fun formatDuration(ms: Long?): String {
-        if (ms == null || ms < 0L) return "—"
+        if (ms == null || ms < 0L) return "-"
         val totalMin = ms / 60_000L
         val h = totalMin / 60L
         val m = totalMin % 60L
@@ -41,15 +41,15 @@ data class BatteryDrainReport(
     }
 
     fun formatRate(rate: Double?, decimals: Int): String =
-        if (rate == null) "—" else String.format(Locale.US, "%.${decimals}f %%/hr", rate)
+        if (rate == null) "-" else String.format(Locale.US, "%.${decimals}f %%/hr", rate)
 
     fun formatDeepSleep(): String =
-        if (deepSleepPct == null) "—" else String.format(Locale.US, "%.1f%%", deepSleepPct)
+        if (deepSleepPct == null) "-" else String.format(Locale.US, "%.1f%%", deepSleepPct)
 }
 
 /**
  * Pure-Kotlin parser for `dumpsys batterystats` drain & deep-sleep lines.
- * Honest UNKNOWN (null) whenever a value is absent — never fakes 100% deep sleep.
+ * Honest UNKNOWN (null) whenever a value is absent - never fakes 100% deep sleep.
  */
 object BatteryStatsParser {
     private val DUR_TOKEN = Regex("""(\d+)\s*(ms|d|h|m|s)""")

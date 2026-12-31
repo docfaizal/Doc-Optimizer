@@ -152,8 +152,8 @@ class KillListController(
         """.trimIndent()
         val res = root.runScript(script, timeoutSeconds = 12L)
         return when {
-            res.output.contains("ERR=WHITELISTED") -> false to "${labelOf(pkg)} is whitelisted — jail refused."
-            res.output.contains("ERR=SYS_UID") -> false to "${labelOf(pkg)} is a system UID — jail refused."
+            res.output.contains("ERR=WHITELISTED") -> false to "${labelOf(pkg)} is whitelisted - jail refused."
+            res.output.contains("ERR=SYS_UID") -> false to "${labelOf(pkg)} is a system UID - jail refused."
             res.output.contains("OK=JAILED") -> true to "Network-jailed ${labelOf(pkg)}."
             res.output.contains("OK=SAVED_ABSENT") -> true to "Added ${labelOf(pkg)} to killlist."
             else -> false to "Failed to jail ${labelOf(pkg)}."
@@ -283,7 +283,7 @@ class CacheTrimRunner(private val root: RootExecutor) {
      * whose cache exceeds capMb. Never touches app data outside cache/.
      */
     suspend fun trimOverCap(capMb: Int): Pair<Boolean, String> {
-        if (capMb <= 0) return true to "Cache cap is Off — nothing trimmed."
+        if (capMb <= 0) return true to "Cache cap is Off - nothing trimmed."
         val capKb = capMb * 1024
         val script = """
             PREFIX="${RootSession.INIT_ROOT_PREFIX}"

@@ -66,10 +66,10 @@ class EngineUpdatedReceiver : BroadcastReceiver() {
         nm.createNotificationChannel(channel)
 
         val title = when (phase) {
-            "BOOT_SETTLED" -> "Doc Optimizer — Boot Settled"
-            "NOW_COMPLETE" -> "Doc Optimizer — AppOps Applied"
-            "DELTA_COMPLETE" -> "Doc Optimizer — Drift Re-asserted"
-            else -> "Doc Optimizer — Engine Updated"
+            "BOOT_SETTLED" -> "Doc Optimizer - Boot Settled"
+            "NOW_COMPLETE" -> "Doc Optimizer - AppOps Applied"
+            "DELTA_COMPLETE" -> "Doc Optimizer - Drift Re-asserted"
+            else -> "Doc Optimizer - Engine Updated"
         }
         val body = buildString {
             if (applied >= 0 && drifted >= 0) {
@@ -79,7 +79,7 @@ class EngineUpdatedReceiver : BroadcastReceiver() {
                 append("Phase: $phase")
             }
             if (elapsedSec > 0) append(" (${elapsedSec}s)")
-            if (phase == "BOOT_SETTLED") append(" — ready to scan")
+            if (phase == "BOOT_SETTLED") append(" - ready to scan")
         }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {

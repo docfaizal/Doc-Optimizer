@@ -148,7 +148,7 @@ class SwitchboardController(private val root: RootExecutor) {
             echo "${'$'}MODE"
             case "${'$'}MODE" in
               *allow*) echo ">> RE-GRANTED INSTANTLY: active component resetting GMS ops." ;;
-              *) echo ">> Mode held — re-granter not active right now." ;;
+              *) echo ">> Mode held - re-granter not active right now." ;;
             esac
         """.trimIndent()
         return root.runScript(script, timeoutSeconds = 20L).output.trim().ifEmpty { "Probe returned no output." }

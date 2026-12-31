@@ -201,48 +201,60 @@ fun AccentPickerRow(
     onSelect: (AccentOption) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val rows = AccentOption.entries.chunked(4)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        AccentOption.entries.forEach { option ->
-            val isSelected = option == selected
-            val ringColor = if (isSelected) Color(option.argbHex) else AmoledColors.Border
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+        rows.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .border(if (isSelected) 2.dp else 1.dp, ringColor, CircleShape)
-                        .padding(4.dp)
-                        .clip(CircleShape)
-                        .background(Color(option.argbHex))
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(option)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSelected) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = option.displayName,
-                            tint = Color.Black,
-                            modifier = Modifier.size(16.dp)
+                rowItems.forEach { option ->
+                    val isSelected = option == selected
+                    val ringColor = if (isSelected) Color(option.argbHex) else AmoledColors.Border
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(option)
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .border(if (isSelected) 2.dp else 1.dp, ringColor, CircleShape)
+                                .padding(4.dp)
+                                .clip(CircleShape)
+                                .background(Color(option.argbHex)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = option.displayName,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = option.displayName.split(" ").last(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) Color(option.argbHex) else AmoledColors.TextMuted,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
-                Text(
-                    text = option.displayName.split(" ").last(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isSelected) Color(option.argbHex) else AmoledColors.TextMuted
-                )
             }
         }
     }
@@ -330,7 +342,7 @@ fun PreviewSliderRow(
         ) {
             Text(text = label, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
             Text(
-                text = "cur: ${currentValue ?: "—"}  →  $previewInt",
+                text = "cur: ${currentValue ?: "-"}  →  $previewInt",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (previewInt != currentValue) accent else AmoledColors.TextMuted
             )

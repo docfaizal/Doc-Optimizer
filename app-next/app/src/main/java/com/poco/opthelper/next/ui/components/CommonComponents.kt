@@ -26,6 +26,7 @@ enum class ControlState(val label: String, val color: Color) {
     APPLIED("APPLIED", AmoledColors.StatusApplied),
     DRIFTED("DRIFTED", AmoledColors.StatusDrifted),
     HAL_OWNED("HAL OWNED", AmoledColors.StatusHalOwned),
+    OS_EXEMPT("EXEMPT", AmoledColors.StatusHalOwned),
     UNSUPPORTED("UNSUPPORTED", AmoledColors.StatusUnknown),
     UNKNOWN("UNKNOWN", AmoledColors.StatusUnknown)
 }
@@ -87,6 +88,7 @@ fun MetricRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
+            color = AmoledColors.TextSecondary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -98,6 +100,7 @@ fun MetricRow(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall,
+                color = AmoledColors.TextPrimary,
                 maxLines = 1,
                 softWrap = false
             )

@@ -150,12 +150,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isRoot = false,
                         busy = false,
-                        statusMessage = "Root unavailable — re-run Sesame / GhostLock."
+                        statusMessage = "Root unavailable - re-run Sesame / GhostLock."
                     )
                 }
                 return@launch
             }
-            // Stage 1: Instant Home paint — only engine status + live CPU/RAM/battery (<200ms)
+            // Stage 1: Instant Home paint - only engine status + live CPU/RAM/battery (<200ms)
             val es = engine.readStatus()
             val tel = telemetryReader.readSnapshot()
             _ui.update {
@@ -286,9 +286,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val msg = when {
             !ok && profile == "night_doze" -> "Night Doze failed (root?)"
             profile == "night_doze" ->
-                if (sb.forceIdle == true) "Night Doze ON — deep idle forced (lock screen for best results)"
-                else "Night Doze OFF — device back to normal"
-            profile == "exit_doze" && ok -> "Night Doze OFF — device back to normal"
+                if (sb.forceIdle == true) "Night Doze ON - deep idle forced (lock screen for best results)"
+                else "Night Doze OFF - device back to normal"
+            profile == "exit_doze" && ok -> "Night Doze OFF - device back to normal"
             profile == "messaging" && ok -> "Messaging Boost applied"
             profile == "daily_saver" && ok -> "Daily Saver re-applied"
             ok -> "$profile applied"
@@ -351,7 +351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadWhitelistApps() = runBusy("Loading app whitelist...") {
-        // Only lock core AppOps/root-manager entries — NOT keyboard/SMS/dialer/launcher
+        // Only lock core AppOps/root-manager entries - NOT keyboard/SMS/dialer/launcher
         val apps = whitelistController.loadApps(emptySet())
         _ui.update { it.copy(whitelistApps = apps, statusMessage = "Loaded ${apps.size} apps") }
     }

@@ -28,6 +28,6 @@ class BatteryStatsParserTest {
         val empty = BatteryStatsParser.parse("")
         assertNull(empty.deepSleepPct)
         assertNull(empty.activeDrainPctPerHr)
-        assertEquals("—", empty.formatDeepSleep())
+        assertEquals("-", empty.formatDeepSleep())
     }
 }

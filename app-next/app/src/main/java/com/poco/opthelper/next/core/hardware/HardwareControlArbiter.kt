@@ -28,7 +28,7 @@ data class AuditEntry(
 
 /**
  * Single serialized write path for ALL hardware, settings, and package mutations.
- * UI screens & ViewModels MUST go through this arbiter — never call root directly.
+ * UI screens & ViewModels MUST go through this arbiter - never call root directly.
  */
 class HardwareControlArbiter(
     private val root: RootExecutor,
@@ -55,7 +55,7 @@ class HardwareControlArbiter(
             ControlKind.PACKAGE_OP -> SafetyPolicy.checkPackageMutation(spec.target)
         }
         if (safety is SafetyPolicy.Verdict.Blocked) {
-            record(spec.key, value, null, "—", "BLOCKED:${safety.reason}")
+            record(spec.key, value, null, "-", "BLOCKED:${safety.reason}")
             return@withLock ApplyResult.Blocked(spec.key, safety.reason)
         }
 
@@ -124,7 +124,7 @@ class HardwareControlArbiter(
     ): ApplyResult = mutex.withLock {
         val safety = SafetyPolicy.checkPackageMutation(packageName, protectedExtras)
         if (safety is SafetyPolicy.Verdict.Blocked) {
-            record("pkg.$packageName", if (suspend) "suspend" else "unsuspend", null, "—", "BLOCKED")
+            record("pkg.$packageName", if (suspend) "suspend" else "unsuspend", null, "-", "BLOCKED")
             return@withLock ApplyResult.Blocked(packageName, safety.reason)
         }
         val cmd = if (suspend) {

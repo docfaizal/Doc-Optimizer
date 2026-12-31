@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
 
 class NightDozeTileService : TileService() {
     companion object {
-        const val MSG_ON = "Night Doze ON — deep idle forced (lock screen for best results)"
-        const val MSG_OFF = "Night Doze OFF — device back to normal"
+        const val MSG_ON = "Night Doze ON - deep idle forced (lock screen for best results)"
+        const val MSG_OFF = "Night Doze OFF - device back to normal"
         const val MSG_FAIL = "Night Doze failed (root?)"
     }
 

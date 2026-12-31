@@ -131,6 +131,6 @@ class DexoptController(private val root: RootExecutor) {
                 return (state == "0") to "$label finished (rc=$state). $tail".trim()
             }
         }
-        return true to "$label still running in background — re-scan in a minute."
+        return true to "$label still running in background - re-scan in a minute."
     }
 }

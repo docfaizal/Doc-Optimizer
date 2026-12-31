@@ -104,10 +104,10 @@ private fun formatDuration(ms: Long): String {
 }
 
 private fun formatFreq(khz: Long?): String =
-    if (khz == null || khz <= 0L) "—" else String.format(Locale.US, "%.2f GHz", khz / 1_000_000f)
+    if (khz == null || khz <= 0L) "-" else String.format(Locale.US, "%.2f GHz", khz / 1_000_000f)
 
 private fun formatMb(kb: Long?): String =
-    if (kb == null || kb < 0L) "—" else "${kb / 1024L} MB"
+    if (kb == null || kb < 0L) "-" else "${kb / 1024L} MB"
 
 @Composable
 fun DashboardScreen(
@@ -285,7 +285,7 @@ fun DashboardScreen(
             ) {
                 Text("Hardware", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (tel?.batteryLevelPct != null) "${tel.batteryLevelPct}% • ${tel.batteryTempC ?: "—"}°C" else "—",
+                    text = if (tel?.batteryLevelPct != null) "${tel.batteryLevelPct}% • ${tel.batteryTempC ?: "-"}°C" else "-",
                     style = MaterialTheme.typography.labelSmall,
                     color = primary
                 )
@@ -310,11 +310,11 @@ fun DashboardScreen(
                             ) {
                                 Text(c.name, style = MaterialTheme.typography.labelSmall, color = AmoledColors.TextMuted)
                                 Text(
-                                    formatFreq(c.curKhz).replace(" GHz", ""),
+                                    formatFreq(c.curKhz),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = AmoledColors.TextPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Text(
                                     "max ${formatFreq(c.maxKhz)}",
@@ -333,16 +333,16 @@ fun DashboardScreen(
                     }
                 }
             }
-            MetricRow("GPU Policy", tel?.gpuPowerPolicy ?: "—")
+            MetricRow("GPU Policy", tel?.gpuPowerPolicy ?: "-")
             MetricRow(
                 "RAM Free",
                 if (tel?.memAvailableKb != null && tel.memTotalKb != null) {
                     "${formatMb(tel.memAvailableKb)} / ${formatMb(tel.memTotalKb)}"
-                } else "—"
+                } else "-"
             )
             MetricRow(
-                "ZRAM (${tel?.zram?.algorithm ?: "—"})",
-                tel?.zram?.compressionRatio?.let { String.format(Locale.US, "%.2fx ratio", it) } ?: "—"
+                "ZRAM (${tel?.zram?.algorithm ?: "-"})",
+                tel?.zram?.compressionRatio?.let { String.format(Locale.US, "%.2fx ratio", it) } ?: "-"
             )
         }
 
@@ -496,7 +496,7 @@ fun StandbyScreen(ui: MainUiState, vm: MainViewModel) {
             )
             SwitchRow(
                 label = "Cast discovery BLOCKED",
-                subtitle = "Kernel mDNS kill — NextDNS safe",
+                subtitle = "Kernel mDNS kill - NextDNS safe",
                 checked = sb.castBlocked,
                 enabled = !ui.busy,
                 onToggle = { vm.toggleSwitch("castBlocked", it) }
@@ -570,19 +570,19 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
     ScreenShell(title = "Apps & Whitelist", subtitle = "Protected apps & AppOps drift verification") {
         AnimatedAmoledCard {
             Text("AppOps Enforcement Check", style = MaterialTheme.typography.titleMedium)
-            MetricRow("Enforced (No Drift)", audit?.enforcedCount?.toString() ?: "—")
+            MetricRow("Enforced (No Drift)", audit?.enforcedCount?.toString() ?: "-")
             MetricRow("Whitelisted", whitelisted.size.toString())
             if ((audit?.cooldown?.size ?: 0) > 0) {
                 MetricRow("Cooldown (Ops OK)", audit?.cooldown?.size?.toString() ?: "0")
             }
             MetricRow(
                 "OS-Exempt / Widget",
-                audit?.osExempt?.size?.toString() ?: "—",
-                if ((audit?.osExempt?.size ?: 0) > 0) ControlState.HAL_OWNED else null
+                audit?.osExempt?.size?.toString() ?: "-",
+                if ((audit?.osExempt?.size ?: 0) > 0) ControlState.OS_EXEMPT else null
             )
             MetricRow(
                 "Drifted Apps",
-                audit?.drifted?.size?.toString() ?: "—",
+                audit?.drifted?.size?.toString() ?: "-",
                 when {
                     audit == null -> ControlState.UNKNOWN
                     audit.drifted.isEmpty() -> ControlState.APPLIED
@@ -629,8 +629,10 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(item.label, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
-                            Text(item.packageName, style = MaterialTheme.typography.labelSmall)
+                            Text(item.label, style = MaterialTheme.typography.bodyLarge, color = AmoledColors.TextPrimary)
+                            if (item.label != item.packageName) {
+                                Text(item.packageName, style = MaterialTheme.typography.labelSmall, color = AmoledColors.TextMuted)
+                            }
                         }
                         if (item.isLockedSystem) {
                             StatusPill(ControlState.APPLIED)
@@ -768,7 +770,7 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 audit.osExempt.forEach { e ->
-                    MetricRow(e.appName, e.reason, ControlState.HAL_OWNED)
+                    MetricRow(e.appName, e.reason, ControlState.OS_EXEMPT)
                 }
             }
         }
@@ -877,7 +879,7 @@ fun UsageScreen(
             }
             ScreenTimeUiState.NeedsUsageAccess -> AnimatedAmoledCard {
                 Text("Usage Access Required", style = MaterialTheme.typography.titleMedium)
-                Text("Grant Usage Access once — zero background services or drain.", style = MaterialTheme.typography.bodyMedium)
+                Text("Grant Usage Access once - zero background services or drain.", style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = { context.startActivity(repo.usageAccessSettingsIntent()) }) {
                     Text("Open Usage Access Settings")
                 }
@@ -1022,11 +1024,11 @@ fun MaintainScreen(ui: MainUiState, vm: MainViewModel) {
     ScreenShell(title = "Maintenance", subtitle = "Incremental bg-dexopt & persistent cache cap") {
         AnimatedAmoledCard {
             Text("bg-dexopt (Speed Compiler)", style = MaterialTheme.typography.titleMedium)
-            MetricRow("Scanned User Apps", dx?.totalScanned?.toString() ?: "—")
-            MetricRow("At 'speed'", dx?.speedCount?.toString() ?: "—")
+            MetricRow("Scanned User Apps", dx?.totalScanned?.toString() ?: "-")
+            MetricRow("At 'speed'", dx?.speedCount?.toString() ?: "-")
             MetricRow(
                 "Drifted from 'speed'",
-                dx?.drifted?.size?.toString() ?: "—",
+                dx?.drifted?.size?.toString() ?: "-",
                 when {
                     dx == null -> ControlState.UNKNOWN
                     dx.drifted.isEmpty() -> ControlState.APPLIED
@@ -1433,8 +1435,8 @@ private fun ScreenShell(
         ) {
             if (leading != null) leading()
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.headlineSmall)
-                Text(text = subtitle, style = MaterialTheme.typography.bodyMedium)
+                Text(text = title, style = MaterialTheme.typography.headlineSmall, color = AmoledColors.TextPrimary)
+                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = AmoledColors.TextSecondary)
             }
             if (trailing != null) trailing()
         }
