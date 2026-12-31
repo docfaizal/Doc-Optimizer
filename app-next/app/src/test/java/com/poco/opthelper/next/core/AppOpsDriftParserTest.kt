@@ -55,4 +55,35 @@ class AppOpsDriftParserTest {
         assertEquals("com.widget.badop", summary.drifted[1].packageName)
         assertEquals(listOf("RUN_ANY_BG=allow", "bucket=10"), summary.drifted[1].reasons)
     }
+
+    @Test
+    fun separatesTemporaryUserAndNotificationCooldownsFromRealDrift() {
+        val raw = """
+            com.whatsapp|ignore|ignore|ignore|10|u-si
+            com.linkedin.android|ignore|ignore|ignore|10|u-mb
+            in.mobility.bharatTaxi|ignore|ignore|ignore|20|u-ns
+            com.bad.allow|allow|ignore|ignore|10|u-si
+            com.mystery.active|ignore|ignore|ignore|10|f
+        """.trimIndent()
+
+        val summary = AppOpsDriftParser.parse(
+            rawOutput = raw,
+            whitelist = emptySet(),
+            labelResolver = {
+                when (it) {
+                    "in.mobility.bharatTaxi" -> "Bharat Taxi"
+                    "com.whatsapp" -> "WhatsApp"
+                    else -> it.substringAfterLast('.')
+                }
+            }
+        )
+
+        assertEquals(3, summary.cooldown.size)
+        assertEquals("Bharat Taxi", summary.cooldown[0].appName)
+        assertEquals("FCM notification cooldown (bucket=20)", summary.cooldown[0].reason)
+        assertEquals(2, summary.drifted.size)
+        // Any ALLOW op stays strictly red DRIFTED even during u-si cooldown
+        assertTrue(summary.drifted.any { it.packageName == "com.bad.allow" })
+        assertTrue(summary.drifted.any { it.packageName == "com.mystery.active" })
+    }
 }

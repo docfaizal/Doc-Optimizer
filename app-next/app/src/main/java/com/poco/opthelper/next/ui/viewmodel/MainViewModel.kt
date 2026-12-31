@@ -78,7 +78,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val engine = EngineClient(RootSession)
     private val telemetryReader = TelemetryReader(RootSession)
     private val batteryStatsReader = BatteryStatsReader(RootSession)
-    private val appOpsDriftScanner = AppOpsDriftScanner(RootSession)
+    private val appOpsDriftScanner = AppOpsDriftScanner(RootSession, application)
     private val switchboard = SwitchboardController(RootSession)
     private val dexopt = DexoptController(RootSession)
     private val cacheCapStore = CacheCapStore(application, RootSession)
@@ -139,7 +139,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAll() {
         viewModelScope.launch {
-            _ui.update { it.copy(busy = true) }
             val rootOk = RootSession.isRootAvailable()
             if (!rootOk) {
                 _ui.update {
@@ -151,28 +150,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
-            refreshRootCapabilities()
+            // Stage 1: Instant Home paint — only engine status + live CPU/RAM/battery (<200ms)
             val es = engine.readStatus()
             val tel = telemetryReader.readSnapshot()
-            val bat = batteryStatsReader.read()
-            val sb = switchboard.readState()
-            val capMb = cacheCapStore.loadWithRebootRecovery()
-            val jails = writeJailViewer.load()
-            val wl = whitelistController.loadApps(emptySet())
             _ui.update {
                 it.copy(
                     isRoot = true,
                     busy = false,
                     engineStatus = es,
                     telemetry = tel,
-                    batteryDrain = bat,
-                    switchboard = sb,
-                    refreshMode60Hz = sb.refreshMode60Hz ?: it.refreshMode60Hz,
-                    cacheCapMb = capMb,
-                    writeJails = jails,
-                    whitelistApps = wl,
                     auditEntries = arbiter.recentAudit()
                 )
+            }
+            // Stage 2: Battery drain KPIs update right behind Stage 1 (non-blocking)
+            launch {
+                val bat = batteryStatsReader.read()
+                _ui.update { it.copy(batteryDrain = bat) }
+            }
+            // Stage 3: Secondary tab data loads silently in background (never blocks Home!)
+            launch {
+                refreshRootCapabilities()
+                val sb = switchboard.readState()
+                val capMb = cacheCapStore.loadWithRebootRecovery()
+                val jails = writeJailViewer.load()
+                _ui.update {
+                    it.copy(
+                        switchboard = sb,
+                        refreshMode60Hz = sb.refreshMode60Hz ?: it.refreshMode60Hz,
+                        cacheCapMb = capMb,
+                        writeJails = jails
+                    )
+                }
+            }
+            launch {
+                val wl = whitelistController.loadApps(emptySet())
+                _ui.update { it.copy(whitelistApps = wl) }
             }
         }
     }
@@ -354,8 +366,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 appOpsAudit = summary,
                 statusMessage = if (summary != null) {
-                    val exemptNote = if (summary.osExempt.isNotEmpty()) " • ${summary.osExempt.size} exempt/widget" else ""
-                    "AppOps scan: ${summary.enforcedCount} enforced • ${summary.drifted.size} drifted$exemptNote"
+                    val parts = mutableListOf("${summary.enforcedCount} enforced", "${summary.drifted.size} drifted")
+                    if (summary.cooldown.isNotEmpty()) parts.add("${summary.cooldown.size} cooldown")
+                    if (summary.osExempt.isNotEmpty()) parts.add("${summary.osExempt.size} exempt/widget")
+                    "AppOps: " + parts.joinToString(" • ")
                 } else {
                     "AppOps scan failed"
                 }

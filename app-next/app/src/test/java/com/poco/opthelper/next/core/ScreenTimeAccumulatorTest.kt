@@ -82,4 +82,29 @@ class ScreenTimeAccumulatorTest {
         // Switching activities within the same package counts as 1 app open, not 2
         assertEquals(1, acc.appLaunchCounts["com.example.app"])
     }
+
+    @Test
+    fun excludesHomeLauncherAndKeepsExactSeconds() {
+        val day = LocalDate.of(2026, 12, 30)
+        val endMs = day.plusDays(1).atStartOfDay(ist).toInstant().toEpochMilli()
+        val range = ScreenTimeRange.forLocalDate(day, ist, nowMs = endMs)
+        val acc = ScreenTimeAccumulator(
+            range.startMs,
+            range.endMs,
+            ist,
+            ScreenTimeAccumulator.DEFAULT_EXCLUDED + "com.mi.android.globallauncher"
+        )
+
+        val t0 = day.atTime(9, 0).atZone(ist).toInstant().toEpochMilli()
+        acc.onEvent(ScreenTimeAccumulator.SCREEN_INTERACTIVE, "", t0)
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_RESUMED, "com.example.quick", t0)
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_RESUMED, "com.mi.android.globallauncher", t0 + 3_200L)
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_RESUMED, "com.example.quick", t0 + 60_000L)
+        acc.onEvent(ScreenTimeAccumulator.ACTIVITY_PAUSED, "com.example.quick", t0 + 64_500L)
+        acc.finish()
+
+        assertEquals(7_700L, acc.appDurationsMs["com.example.quick"])
+        assertNull(acc.appDurationsMs["com.mi.android.globallauncher"])
+        assertEquals(2, acc.appLaunchCounts["com.example.quick"])
+    }
 }

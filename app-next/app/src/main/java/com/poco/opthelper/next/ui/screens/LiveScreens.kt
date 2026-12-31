@@ -19,24 +19,38 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -76,11 +90,16 @@ import com.poco.opthelper.next.ui.viewmodel.MainViewModel
 import java.util.Locale
 
 private fun formatDuration(ms: Long): String {
-    if (ms <= 0L) return "0m"
-    val totalMin = ms / 60_000L
-    val h = totalMin / 60L
-    val m = totalMin % 60L
-    return if (h > 0L) "${h}h ${m}m" else "${m}m"
+    if (ms <= 0L) return "0s"
+    val totalSec = ms / 1000L
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return when {
+        h > 0L -> String.format(Locale.US, "%dh %02dm %02ds", h, m, s)
+        m > 0L -> String.format(Locale.US, "%dm %02ds", m, s)
+        else -> "${s}s"
+    }
 }
 
 private fun formatFreq(khz: Long?): String =
@@ -96,94 +115,276 @@ fun DashboardScreen(
     vm: MainViewModel,
     onOpenAudit: () -> Unit
 ) {
-    val rootBadge = when (ui.isRoot) {
-        true -> ControlState.APPLIED to "ROOT: ACTIVE"
-        false -> ControlState.DRIFTED to "NO ROOT"
-        null -> ControlState.UNKNOWN to "CHECKING"
+    val primary = MaterialTheme.colorScheme.primary
+    val rootColor = when (ui.isRoot) {
+        true -> AmoledColors.StatusApplied
+        false -> AmoledColors.StatusDrifted
+        null -> AmoledColors.StatusUnknown
+    }
+    val rootLabel = when (ui.isRoot) {
+        true -> "ROOT"
+        false -> "NO ROOT"
+        null -> "CHECKING"
     }
     val es = ui.engineStatus
     val tel = ui.telemetry
+    val bat = ui.batteryDrain
 
     ScreenShell(
-        title = "Doc Optimizer Next",
+        title = "Doc Optimizer",
         subtitle = "Temp-root • v${BuildConfig.VERSION_NAME}",
         trailing = {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = rootBadge.second,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (ui.isRoot == true) MaterialTheme.colorScheme.primary else rootBadge.first.color
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = rootColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, rootColor.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(rootColor)
+                        )
+                        Text(
+                            text = rootLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = rootColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { vm.refreshAll() },
+                    enabled = !ui.busy,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Refresh",
+                        tint = AmoledColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     ) {
+        // Hero Engine Card
         AnimatedAmoledCard {
-            Text("Module-Led Engine", style = MaterialTheme.typography.titleMedium)
-            MetricRow(
-                "Phase",
-                es?.phase ?: "—",
-                when (es?.dryRun) {
-                    false -> ControlState.APPLIED
-                    else -> ControlState.UNKNOWN
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = es?.phase ?: "Engine ready",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AmoledColors.TextPrimary
+                    )
+                    Text(
+                        text = if (es != null) {
+                            "${es.counts.applied} applied • ${es.counts.drifted} drifted • SELinux ${es.selinuxEnforce}"
+                        } else {
+                            "Reading engine status…"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmoledColors.TextSecondary
+                    )
                 }
-            )
-            MetricRow("Applied / Drifted", if (es != null) "${es.counts.applied} / ${es.counts.drifted}" else "—")
-            MetricRow("HAL Owned", es?.counts?.halOwned?.toString() ?: "—", if ((es?.counts?.halOwned ?: 0) > 0) ControlState.HAL_OWNED else null)
-            MetricRow("SELinux Enforce", es?.selinuxEnforce ?: "—")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (es != null) {
+                    StatusPill(
+                        if (es.counts.drifted == 0) ControlState.APPLIED else ControlState.DRIFTED
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Button(
                     onClick = { vm.runHardenNow() },
                     enabled = !ui.busy && ui.isRoot == true,
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
+                        containerColor = primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
-                ) { Text("HARDEN NOW") }
-                OutlinedButton(
-                    onClick = { vm.refreshAll() },
-                    enabled = !ui.busy,
-                    border = BorderStroke(1.dp, AmoledColors.Border)
-                ) { Text("Refresh", color = AmoledColors.TextPrimary) }
+                ) {
+                    Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("  Harden Now", maxLines = 1, softWrap = false)
+                }
                 OutlinedButton(
                     onClick = onOpenAudit,
                     border = BorderStroke(1.dp, AmoledColors.Border)
-                ) { Text("Audit", color = AmoledColors.TextPrimary) }
+                ) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, tint = AmoledColors.TextPrimary, modifier = Modifier.size(16.dp))
+                    Text("  Audit", color = AmoledColors.TextPrimary, maxLines = 1, softWrap = false)
+                }
             }
         }
 
-        val bat = ui.batteryDrain
-        AnimatedAmoledCard {
-            Text("Battery Drain & Deep Sleep", style = MaterialTheme.typography.titleMedium)
-            MetricRow("Active Drain Rate", bat.formatRate(bat.activeDrainPctPerHr, 1))
-            MetricRow("Idle Drain Rate", bat.formatRate(bat.idleDrainPctPerHr, 2))
-            MetricRow("Screen-On Time (SOT)", bat.formatDuration(bat.screenOnMs))
-            MetricRow("Screen-Off Time", bat.formatDuration(bat.screenOffMs))
-            MetricRow("Deep Sleep", bat.formatDeepSleep())
-            MetricRow("Awake while Screen Off", bat.formatDuration(bat.awakeScreenOffMs))
+        // 2x2 Modern Battery KPI Grid
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            KpiTile(
+                label = "ACTIVE DRAIN",
+                value = bat.formatRate(bat.activeDrainPctPerHr, 1),
+                accent = primary,
+                modifier = Modifier.weight(1f)
+            )
+            KpiTile(
+                label = "IDLE DRAIN",
+                value = bat.formatRate(bat.idleDrainPctPerHr, 2),
+                accent = AmoledColors.StatusApplied,
+                modifier = Modifier.weight(1f)
+            )
         }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            KpiTile(
+                label = "SCREEN-ON",
+                value = bat.formatDuration(bat.screenOnMs),
+                accent = AmoledColors.TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            KpiTile(
+                label = "DEEP SLEEP",
+                value = bat.formatDeepSleep(),
+                accent = primary,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Text(
+            text = "Screen-off: ${bat.formatDuration(bat.screenOffMs)}  •  Awake while off: ${bat.formatDuration(bat.awakeScreenOffMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = AmoledColors.TextMuted,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
 
+        // Compact Hardware Telemetry Card
         AnimatedAmoledCard {
-            Text("Live Telemetry", style = MaterialTheme.typography.titleMedium)
-            tel?.cpuClusters?.forEach { c ->
-                MetricRow("${c.name} Cluster", "${formatFreq(c.curKhz)} / ${formatFreq(c.maxKhz)}")
-            } ?: MetricRow("CPU Clusters", "—")
-            MetricRow("GPU Power Policy", tel?.gpuPowerPolicy ?: "—")
-            MetricRow("RAM Available", if (tel?.memAvailableKb != null && tel.memTotalKb != null) "${formatMb(tel.memAvailableKb)} / ${formatMb(tel.memTotalKb)}" else "—")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Hardware", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (tel?.batteryLevelPct != null) "${tel.batteryLevelPct}% • ${tel.batteryTempC ?: "—"}°C" else "—",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = primary
+                )
+            }
+            if (tel?.cpuClusters?.isNotEmpty() == true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tel.cpuClusters.forEach { c ->
+                        val frac = if (c.curKhz != null && c.maxKhz != null && c.maxKhz > 0L) {
+                            (c.curKhz.toFloat() / c.maxKhz.toFloat()).coerceIn(0.08f, 1f)
+                        } else 0f
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = AmoledColors.CardElevated,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(c.name, style = MaterialTheme.typography.labelSmall, color = AmoledColors.TextMuted)
+                                Text(
+                                    formatFreq(c.curKhz).replace(" GHz", ""),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = AmoledColors.TextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "max ${formatFreq(c.maxKhz)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AmoledColors.TextMuted,
+                                    maxLines = 1
+                                )
+                                LinearProgressIndicator(
+                                    progress = { frac },
+                                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(99.dp)),
+                                    color = primary,
+                                    trackColor = AmoledColors.Border
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            MetricRow("GPU Policy", tel?.gpuPowerPolicy ?: "—")
+            MetricRow(
+                "RAM Free",
+                if (tel?.memAvailableKb != null && tel.memTotalKb != null) {
+                    "${formatMb(tel.memAvailableKb)} / ${formatMb(tel.memTotalKb)}"
+                } else "—"
+            )
             MetricRow(
                 "ZRAM (${tel?.zram?.algorithm ?: "—"})",
                 tel?.zram?.compressionRatio?.let { String.format(Locale.US, "%.2fx ratio", it) } ?: "—"
             )
-            MetricRow("Battery", if (tel?.batteryLevelPct != null) "${tel.batteryLevelPct}% • ${tel.batteryTempC ?: "—"}°C" else "—")
         }
 
+        // Compact Accent Color Strip
         AnimatedAmoledCard {
-            Text("Accent Color (8 Options)", style = MaterialTheme.typography.titleMedium)
+            Text("Accent", style = MaterialTheme.typography.labelSmall, color = AmoledColors.TextSecondary)
             AccentPickerRow(selected = accent, onSelect = { vm.selectAccent(it) })
+        }
+    }
+}
+
+@Composable
+private fun KpiTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = AmoledColors.Card,
+        border = BorderStroke(1.dp, AmoledColors.Border),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = AmoledColors.TextMuted,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -370,6 +571,9 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
             Text("AppOps Enforcement Check", style = MaterialTheme.typography.titleMedium)
             MetricRow("Enforced (No Drift)", audit?.enforcedCount?.toString() ?: "—")
             MetricRow("Whitelisted", whitelisted.size.toString())
+            if ((audit?.cooldown?.size ?: 0) > 0) {
+                MetricRow("Cooldown (Ops OK)", audit?.cooldown?.size?.toString() ?: "0")
+            }
             MetricRow(
                 "OS-Exempt / Widget",
                 audit?.osExempt?.size?.toString() ?: "—",
@@ -430,12 +634,18 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                         if (item.isLockedSystem) {
                             StatusPill(ControlState.APPLIED)
                         } else {
-                            Text(
-                                "Remove",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFF87171),
-                                modifier = Modifier.clickable { vm.toggleWhitelistApp(item.packageName, false) }
-                            )
+                            IconButton(
+                                onClick = { vm.toggleWhitelistApp(item.packageName, false) },
+                                enabled = !ui.busy && ui.isRoot == true,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RemoveCircleOutline,
+                                    contentDescription = "Remove from whitelist",
+                                    tint = Color(0xFFF87171),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -461,12 +671,18 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                                 Text(item.label, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
                                 Text(item.packageName, style = MaterialTheme.typography.labelSmall)
                             }
-                            Text(
-                                "+ Protect",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent,
-                                modifier = Modifier.clickable { vm.toggleWhitelistApp(item.packageName, true) }
-                            )
+                            IconButton(
+                                onClick = { vm.toggleWhitelistApp(item.packageName, true) },
+                                enabled = !ui.busy && ui.isRoot == true,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddCircleOutline,
+                                    contentDescription = "Add to whitelist",
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -500,14 +716,44 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(d.packageName.substringAfterLast('.'), style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
+                            Text(d.appName, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
                             Text(d.summary, style = MaterialTheme.typography.labelSmall, color = Color(0xFFF87171))
+                            Text(d.packageName, style = MaterialTheme.typography.labelSmall, color = AmoledColors.TextMuted)
                         }
-                        OutlinedButton(
+                        IconButton(
                             onClick = { vm.reRestrictSingleApp(d.packageName) },
                             enabled = !ui.busy && ui.isRoot == true,
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f))
-                        ) { Text("Fix", color = accent) }
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = "Fix ${d.appName}",
+                                tint = accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (audit != null && audit.cooldown.isNotEmpty()) {
+            AnimatedAmoledCard {
+                Text("Recently Triggered / Cooldown (${audit.cooldown.size})", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "All 3 background AppOps remain enforced (ignore). Android temporarily bumps these buckets after you open the app or receive an FCM notification, then drops them back to Restricted.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                audit.cooldown.forEach { c ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(c.appName, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextPrimary)
+                            Text(c.reason, style = MaterialTheme.typography.labelSmall, color = AmoledColors.TextSecondary)
+                        }
                     }
                 }
             }
@@ -521,7 +767,7 @@ fun AppsScreen(ui: MainUiState, vm: MainViewModel) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 audit.osExempt.forEach { e ->
-                    MetricRow(e.packageName.substringAfterLast('.'), e.reason, ControlState.HAL_OWNED)
+                    MetricRow(e.appName, e.reason, ControlState.HAL_OWNED)
                 }
             }
         }
@@ -744,12 +990,18 @@ fun UsageScreen(
                                 }
                             }
                             if (ui.isRoot == true && !app.isSystemApp) {
-                                Text(
-                                    text = if (app.isSuspended) "Unfreeze" else "Freeze",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (app.isSuspended) Color(0xFFE0B341) else accent,
-                                    modifier = Modifier.clickable { vm.setAppSuspended(app.packageName, !app.isSuspended) }
-                                )
+                                IconButton(
+                                    onClick = { vm.setAppSuspended(app.packageName, !app.isSuspended) },
+                                    enabled = !ui.busy,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (app.isSuspended) Icons.Rounded.PlayArrow else Icons.Rounded.AcUnit,
+                                        contentDescription = if (app.isSuspended) "Unfreeze ${app.appName}" else "Freeze ${app.appName}",
+                                        tint = if (app.isSuspended) Color(0xFFE0B341) else accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }

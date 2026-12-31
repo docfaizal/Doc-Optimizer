@@ -1,12 +1,14 @@
 package com.poco.opthelper.next.core.appops
 
+import android.content.Context
 import com.poco.opthelper.next.core.atlas.SafetyPolicy
 import com.poco.opthelper.next.core.root.RootExecutor
 
 data class DriftedAppEntry(
     val packageName: String,
     val reasons: List<String>,
-    val isNewInstall: Boolean = false
+    val isNewInstall: Boolean = false,
+    val appName: String = packageName
 ) {
     val summary: String get() = buildString {
         if (isNewInstall) append("NEW APP • ")
@@ -16,7 +18,8 @@ data class DriftedAppEntry(
 
 data class ExemptAppEntry(
     val packageName: String,
-    val reason: String
+    val reason: String,
+    val appName: String = packageName
 )
 
 data class AppOpsAuditSummary(
@@ -24,29 +27,41 @@ data class AppOpsAuditSummary(
     val whitelistedCount: Int,
     val enforcedCount: Int,
     val drifted: List<DriftedAppEntry>,
-    val osExempt: List<ExemptAppEntry> = emptyList()
+    val osExempt: List<ExemptAppEntry> = emptyList(),
+    val cooldown: List<ExemptAppEntry> = emptyList()
 )
 
 /**
  * Pure-Kotlin parser for batched AppOps + standby-bucket verification lines.
- * Format per line: `PKG|WL_MODE|RIB_MODE|RAIB_MODE|BUCKET`
+ * Format per line: `PKG|WL_MODE|RIB_MODE|RAIB_MODE|BUCKET[|REASON]`
  *
- * Apps whose 3 background AppOps are all enforced (`ignore`) but whose standby
- * bucket is pinned low by Android (bucket=5 Doze-exempt or bucket=10 with a
- * bound home-screen widget) are reported under `osExempt` instead of `drifted`.
+ * When all 3 background AppOps are strictly enforced (`ignore`):
+ *  - bucket=5 / Doze-exempt or bound home-screen widget -> `osExempt`
+ *  - temporary Android interaction/notification cooldown (`u-*`) -> `cooldown`
+ * Any app with ANY `allow` op (or low bucket without exemption/cooldown) -> `drifted`.
  */
 object AppOpsDriftParser {
+    private fun cooldownLabel(reason: String, bucket: Int): String = when {
+        reason.startsWith("u-ns") -> "FCM notification cooldown (bucket=$bucket)"
+        reason.startsWith("u-si") -> "System interaction cooldown (bucket=$bucket)"
+        reason.startsWith("u-mb") || reason.startsWith("u-at") || reason.startsWith("u-iu") ->
+            "Recently opened cooldown (bucket=$bucket)"
+        else -> "Android cooldown ($reason, bucket=$bucket)"
+    }
+
     fun parse(
         rawOutput: String,
         whitelist: Set<String>,
         dozeExemptPkgs: Set<String> = emptySet(),
         widgetPkgs: Set<String> = emptySet(),
-        enforcedThisSession: Set<String> = emptySet()
+        enforcedThisSession: Set<String> = emptySet(),
+        labelResolver: (String) -> String = { it }
     ): AppOpsAuditSummary {
         var total = 0
         var enforced = 0
         val drifted = ArrayList<DriftedAppEntry>()
         val osExempt = ArrayList<ExemptAppEntry>()
+        val cooldown = ArrayList<ExemptAppEntry>()
         val hasSessionList = enforcedThisSession.isNotEmpty()
 
         for (rawLine in rawOutput.lineSequence()) {
@@ -62,6 +77,8 @@ object AppOpsDriftParser {
             val rib = parts[2].trim()
             val raib = parts[3].trim()
             val bucket = parts[4].trim().toIntOrNull()
+            val reason = parts.getOrNull(5)?.trim().orEmpty()
+            val appName = labelResolver(pkg)
 
             val opReasons = ArrayList<String>()
             if (wl.contains("allow")) opReasons.add("WAKE_LOCK=allow")
@@ -72,15 +89,17 @@ object AppOpsDriftParser {
 
             if (opReasons.isNotEmpty()) {
                 if (bucket != null && bucket <= 30) opReasons.add("bucket=$bucket")
-                drifted.add(DriftedAppEntry(pkg, opReasons, isNewInstall = isNew))
+                drifted.add(DriftedAppEntry(pkg, opReasons, isNewInstall = isNew, appName = appName))
             } else if (bucket != null && bucket <= 30) {
                 when {
                     bucket == 5 || pkg in dozeExemptPkgs ->
-                        osExempt.add(ExemptAppEntry(pkg, "Doze-exempt (bucket=$bucket)"))
+                        osExempt.add(ExemptAppEntry(pkg, "Doze-exempt (bucket=$bucket)", appName = appName))
                     pkg in widgetPkgs ->
-                        osExempt.add(ExemptAppEntry(pkg, "Active widget (bucket=$bucket)"))
+                        osExempt.add(ExemptAppEntry(pkg, "Active widget (bucket=$bucket)", appName = appName))
+                    reason.startsWith("u-") ->
+                        cooldown.add(ExemptAppEntry(pkg, cooldownLabel(reason, bucket), appName = appName))
                     else ->
-                        drifted.add(DriftedAppEntry(pkg, listOf("bucket=$bucket"), isNewInstall = isNew))
+                        drifted.add(DriftedAppEntry(pkg, listOf("bucket=$bucket"), isNewInstall = isNew, appName = appName))
                 }
             } else {
                 enforced++
@@ -91,16 +110,30 @@ object AppOpsDriftParser {
             totalUserApps = total + whitelist.size,
             whitelistedCount = whitelist.size,
             enforcedCount = enforced,
-            drifted = drifted.sortedWith(compareByDescending<DriftedAppEntry> { it.isNewInstall }.thenBy { it.packageName }),
-            osExempt = osExempt.sortedBy { it.packageName }
+            drifted = drifted.sortedWith(compareByDescending<DriftedAppEntry> { it.isNewInstall }.thenBy { it.appName.lowercase() }),
+            osExempt = osExempt.sortedBy { it.appName.lowercase() },
+            cooldown = cooldown.sortedBy { it.appName.lowercase() }
         )
     }
 }
 
-class AppOpsDriftScanner(private val root: RootExecutor) {
+class AppOpsDriftScanner(
+    private val root: RootExecutor,
+    private val context: Context? = null
+) {
     companion object {
         const val WHITELIST_FILE = "/data/adb/modules/poco_appops_standby/whitelist.txt"
         const val ENFORCED_STATE_FILE = "/data/local/tmp/poco_optimizer/state/appops_enforced.list"
+    }
+
+    private fun resolveLabel(pkg: String): String {
+        val pm = context?.packageManager ?: return pkg.substringAfterLast('.')
+        return try {
+            val ai = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(ai).toString().ifBlank { pkg.substringAfterLast('.') }
+        } catch (_: Exception) {
+            pkg.substringAfterLast('.')
+        }
     }
 
     suspend fun scan(): AppOpsAuditSummary? {
@@ -142,12 +175,13 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
               /^User 0 App Standby States:/{f=1; next}
               f && /^$/{exit}
               f && /^  package=/{
-                p=""; b=""
+                p=""; b=""; r=""
                 for (i=1; i<=NF; i++) {
                   if (${'$'}i ~ /^package=/) { p=${'$'}i; sub(/^package=/, "", p) }
                   if (${'$'}i ~ /^bucket=/) { b=${'$'}i; sub(/^bucket=/, "", b) }
+                  if (${'$'}i ~ /^reason=/) { r=${'$'}i; sub(/^reason=/, "", r) }
                 }
-                if (p != "" && b != "") printf "%s|%s\n", p, b
+                if (p != "" && b != "") printf "%s|%s|%s\n", p, b, r
               }
             ' || true
         """.trimIndent()
@@ -172,11 +206,11 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
                 opsMap[parts[0]] = Triple(parts[1], parts[2], parts[3])
             }
         }
-        val bucketMap = HashMap<String, String>(userPkgs.size * 2)
+        val bucketMap = HashMap<String, Pair<String, String>>(userPkgs.size * 2)
         for (line in res.output.substringAfter("===BUCKETS===").lineSequence()) {
             val parts = line.trim().split("|")
             if (parts.size >= 2 && parts[0].contains(".")) {
-                bucketMap[parts[0]] = parts[1]
+                bucketMap[parts[0]] = parts[1] to (parts.getOrNull(2).orEmpty())
             }
         }
 
@@ -213,15 +247,16 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
             for (p in userPkgs) {
                 if (p in wlSet) continue
                 val t = opsMap[p] ?: Triple("", "", "")
-                val bk = bucketMap[p].orEmpty()
+                val bk = bucketMap[p]
                 append(p).append('|')
                     .append(t.first).append('|')
                     .append(t.second).append('|')
                     .append(t.third).append('|')
-                    .append(bk).append('\n')
+                    .append(bk?.first.orEmpty()).append('|')
+                    .append(bk?.second.orEmpty()).append('\n')
             }
         }
-        return AppOpsDriftParser.parse(synthetic, wlSet, dozeSet, widgetSet, enforcedSet)
+        return AppOpsDriftParser.parse(synthetic, wlSet, dozeSet, widgetSet, enforcedSet, ::resolveLabel)
     }
 
     /**
@@ -262,7 +297,7 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
                 append("RIB=\"\$(cmd appops get '$pkg' RUN_IN_BACKGROUND 2>/dev/null | head -n 1 | tr '\\n|' '  ')\"\n")
                 append("RAIB=\"\$(cmd appops get '$pkg' RUN_ANY_IN_BACKGROUND 2>/dev/null | head -n 1 | tr '\\n|' '  ')\"\n")
                 append("BK=\"\$(am get-standby-bucket '$pkg' 2>/dev/null | head -n 1 | tr -d ' \\t\\r\\n')\"\n")
-                append("echo \"$pkg|\$WL|\$RIB|\$RAIB|\$BK\"\n")
+                append("echo \"$pkg|\$WL|\$RIB|\$RAIB|\$BK|\"\n")
                 append("FIXED=\$((FIXED + 1))\n")
             }
             append("echo \"FIXED=\$FIXED\"\n")
@@ -281,24 +316,27 @@ class AppOpsDriftScanner(private val root: RootExecutor) {
         val widgetSet = res.output.substringAfter("===WIDGETS===").substringBefore("===VERIFY===")
             .lineSequence().map { it.trim() }.filter { it.contains(".") }.toSet()
         val verifyLines = res.output.substringAfter("===VERIFY===").substringBefore("FIXED=")
-        val subsetSummary = AppOpsDriftParser.parse(verifyLines, emptySet(), dozeSet, widgetSet, safe.toSet())
+        val subsetSummary = AppOpsDriftParser.parse(verifyLines, emptySet(), dozeSet, widgetSet, safe.toSet(), ::resolveLabel)
 
         val touched = safe.toSet()
         val keptDrifted = previous.drifted.filter { it.packageName !in touched }
         val keptExempt = previous.osExempt.filter { it.packageName !in touched }
+        val keptCooldown = previous.cooldown.filter { it.packageName !in touched }
         val removedFromDrifted = previous.drifted.size - keptDrifted.size
         val nowStillDrifted = subsetSummary.drifted.size
 
         val updated = previous.copy(
-            enforcedCount = (previous.enforcedCount + (removedFromDrifted - nowStillDrifted - subsetSummary.osExempt.size)).coerceAtLeast(0),
+            enforcedCount = (previous.enforcedCount + (removedFromDrifted - nowStillDrifted - subsetSummary.osExempt.size - subsetSummary.cooldown.size)).coerceAtLeast(0),
             drifted = (keptDrifted + subsetSummary.drifted)
-                .sortedWith(compareByDescending<DriftedAppEntry> { it.isNewInstall }.thenBy { it.packageName }),
-            osExempt = (keptExempt + subsetSummary.osExempt).sortedBy { it.packageName }
+                .sortedWith(compareByDescending<DriftedAppEntry> { it.isNewInstall }.thenBy { it.appName.lowercase() }),
+            osExempt = (keptExempt + subsetSummary.osExempt).sortedBy { it.appName.lowercase() },
+            cooldown = (keptCooldown + subsetSummary.cooldown).sortedBy { it.appName.lowercase() }
         )
-        val label = if (safe.size == 1) safe.first().substringAfterLast('.') else "$count drifted app(s)"
+        val label = if (safe.size == 1) resolveLabel(safe.first()) else "$count drifted app(s)"
         val tail = when {
             nowStillDrifted > 0 -> " • $nowStillDrifted still drifted"
             subsetSummary.osExempt.isNotEmpty() -> " • ${subsetSummary.osExempt.size} OS-exempt/widget"
+            subsetSummary.cooldown.isNotEmpty() -> " • ${subsetSummary.cooldown.size} cooldown"
             else -> " • verified"
         }
         return Triple(count, "Fixed $label$tail", updated)

@@ -21,8 +21,8 @@ android {
         applicationId = "com.poco.opthelper.next"
         minSdk = 29
         targetSdk = 35
-        versionCode = 204
-        versionName = "2.0.4-tr1"
+        versionCode = 205
+        versionName = "2.0.5-tr1"
     }
 
     signingConfigs {

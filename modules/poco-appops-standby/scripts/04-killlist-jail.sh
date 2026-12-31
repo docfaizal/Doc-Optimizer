@@ -54,6 +54,7 @@ jail_uid() {
 }
 
 APPLIED=0
+SKIPPED_ABSENT=0
 # F17 (2026-11-13 audit): one uid-map capture for the whole loop - the old
 # body ran `pm list packages -U` per kill-list entry (one su-side spawn each).
 UID_MAP="$(pm list packages -U 2>/dev/null)"
@@ -76,11 +77,11 @@ while IFS= read -r pkg; do
 
     uid="$(echo "$UID_MAP" | grep "package:$pkg " | grep -oE "uid:[0-9]+" | cut -d: -f2)"
     if [ -z "$uid" ]; then
-        log_info "[SKIP] $pkg not installed (removing from active rules if any)"
+        SKIPPED_ABSENT=$((SKIPPED_ABSENT + 1))
         continue
     fi
     jail_uid "$uid" "$pkg"
     APPLIED=$((APPLIED + 1))
 done < "$KILL_FILE"
 
-log_info "[OK] Kill-list jail pass complete ($APPLIED entr(y/ies) processed)"
+log_info "[OK] Kill-list jail pass complete ($APPLIED active, $SKIPPED_ABSENT not installed)"

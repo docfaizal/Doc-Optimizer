@@ -220,25 +220,43 @@ case "$MODE" in
                 engine_log "[SETTLE_RECHECK] Re-running 01-doze-whitelist-cleaner.sh"
                 ( . "$MODDIR/scripts/01-doze-whitelist-cleaner.sh" )
             fi
-            # Fast delta AppOps re-assert: only re-freeze non-whitelisted -3 apps that drifted to allow
+            # Fast batched delta AppOps re-assert: single dumpsys appops scan (~0.5s)
+            # instead of 300+ cmd forks; logs exact flipped op(s) for forensics.
             _reasserted=0
+            _enforced_ok=0
             _wl_file="$MODDIR/whitelist.txt"
+            _ops_dump="$(dumpsys appops 2>/dev/null | awk '
+                /^    Package /{
+                    if (pkg != "") printf "%s|%s|%s|%s\n", pkg, wl, rib, raib
+                    pkg = $2; sub(/:$/, "", pkg); wl=""; rib=""; raib=""; next
+                }
+                pkg != "" && /^      WAKE_LOCK \(/{wl = $2; gsub(/[():]/, "", wl); next}
+                pkg != "" && /^      RUN_IN_BACKGROUND \(/{rib = $2; gsub(/[():]/, "", rib); next}
+                pkg != "" && /^      RUN_ANY_IN_BACKGROUND \(/{raib = $2; gsub(/[():]/, "", raib); next}
+                END { if (pkg != "") printf "%s|%s|%s|%s\n", pkg, wl, rib, raib }
+            ')"
             for _p in $(pm list packages -3 2>/dev/null | sed 's/^package://'); do
                 [ -z "$_p" ] && continue
                 if [ -r "$_wl_file" ] && grep -qx "$_p" "$_wl_file" 2>/dev/null; then
                     continue
                 fi
-                _wl_op="$(cmd appops get "$_p" WAKE_LOCK 2>/dev/null | head -n 1)"
-                _rib_op="$(cmd appops get "$_p" RUN_IN_BACKGROUND 2>/dev/null | head -n 1)"
-                _raib_op="$(cmd appops get "$_p" RUN_ANY_IN_BACKGROUND 2>/dev/null | head -n 1)"
-                case "$_wl_op$_rib_op$_raib_op" in
+                _row="$(printf '%s\n' "$_ops_dump" | grep "^$_p|" | head -n 1)"
+                case "$_row" in
                     *allow*)
+                        engine_log "[SETTLE_RECHECK] flipped: $_row"
                         safe_appops_freeze "$_p"
                         _reasserted=$((_reasserted + 1))
                         ;;
+                    "")
+                        safe_appops_freeze "$_p"
+                        _reasserted=$((_reasserted + 1))
+                        ;;
+                    *)
+                        _enforced_ok=$((_enforced_ok + 1))
+                        ;;
                 esac
             done
-            engine_log "[SETTLE_RECHECK] AppOps delta re-asserted $_reasserted app(s)"
+            engine_log "[SETTLE_RECHECK] AppOps batched delta: enforced=$_enforced_ok reasserted=$_reasserted"
             verify_runtime_controls 1
             FINAL_PHASE="BOOT_SETTLED"
         else

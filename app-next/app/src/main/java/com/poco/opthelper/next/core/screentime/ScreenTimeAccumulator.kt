@@ -55,6 +55,7 @@ class ScreenTimeAccumulator(
 
     private var screenInteractive: Boolean = true
     private var keyguardShowing: Boolean = false
+    private var seenScreenEvent: Boolean = false
     private var activePkg: String? = null
     private var activeClass: String? = null
     private var activeStartMs: Long = 0L
@@ -63,22 +64,26 @@ class ScreenTimeAccumulator(
     fun onEvent(eventType: Int, packageName: String, timestampMs: Long, className: String = "") {
         when (eventType) {
             SCREEN_INTERACTIVE -> {
+                seenScreenEvent = true
                 screenInteractive = true
                 return
             }
             SCREEN_NON_INTERACTIVE -> {
+                seenScreenEvent = true
                 closeActive(timestampMs)
                 lastForegroundPkg = null
                 screenInteractive = false
                 return
             }
             KEYGUARD_SHOWN -> {
+                seenScreenEvent = true
                 closeActive(timestampMs)
                 lastForegroundPkg = null
                 keyguardShowing = true
                 return
             }
             KEYGUARD_HIDDEN -> {
+                seenScreenEvent = true
                 keyguardShowing = false
                 screenInteractive = true
                 if (timestampMs in queryStartMs..queryEndMs) {
@@ -95,13 +100,25 @@ class ScreenTimeAccumulator(
             }
         }
 
-        if (packageName.isEmpty() || packageName in excludedSystemPackages) return
+        if (packageName.isEmpty()) return
+        if (packageName in excludedSystemPackages) {
+            // Excluded packages (systemui / Home launcher) still close any active app
+            // session and break same-package continuation, without counting their own time.
+            if (eventType == ACTIVITY_RESUMED) {
+                closeActive(timestampMs)
+                lastForegroundPkg = null
+            }
+            return
+        }
 
         when (eventType) {
             ACTIVITY_RESUMED -> {
                 closeActive(timestampMs)
-                // Only record foreground use while screen is on and unlocked
-                if (screenInteractive && !keyguardShowing) {
+                // Only record foreground use while screen is on and unlocked.
+                // Before the first SCREEN_* event in the query window, ignore stale
+                // pre-midnight ghost resumes (> 60 min before queryStartMs with no screen event).
+                val preWindowGhost = !seenScreenEvent && timestampMs < queryStartMs - 60L * 60_000L
+                if (screenInteractive && !keyguardShowing && !preWindowGhost) {
                     val samePkgContinuation = packageName == lastForegroundPkg
                     activePkg = packageName
                     activeClass = className

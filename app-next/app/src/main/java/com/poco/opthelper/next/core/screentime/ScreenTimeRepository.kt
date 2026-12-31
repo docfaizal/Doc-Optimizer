@@ -100,7 +100,11 @@ class ScreenTimeRepository(
 
         try {
             val zone = ZoneId.systemDefault()
-            val acc = ScreenTimeAccumulator(range.startMs, range.endMs, zone)
+            val excluded = buildSet {
+                addAll(ScreenTimeAccumulator.DEFAULT_EXCLUDED)
+                resolveHomeLauncherPackage()?.let { add(it) }
+            }
+            val acc = ScreenTimeAccumulator(range.startMs, range.endMs, zone, excluded)
             // Small lookback (6h) catches a session started before midnight without bleeding full days
             val events = usageStatsManager.queryEvents(range.startMs - 6L * 3_600_000L, range.endMs)
             if (events != null) {
@@ -114,8 +118,10 @@ class ScreenTimeRepository(
 
             var dataSource = DataSource.USAGE_EVENTS
             val durations = HashMap<String, Long>()
+            // Exact to the last second: keep every positive foreground duration so
+            // totalScreenTimeMs matches the sum of hourly buckets with zero drift.
             for ((pkg, ms) in acc.appDurationsMs) {
-                if (ms >= 5_000L) durations[pkg] = ms
+                if (ms > 0L) durations[pkg] = ms
             }
 
             // Fallback ONLY when UsageEvents returned nothing at all (honestly flagged ESTIMATED)
@@ -127,9 +133,9 @@ class ScreenTimeRepository(
                 ) ?: emptyList()
                 for (stat in fallback) {
                     val pkg = stat.packageName ?: continue
-                    if (pkg in ScreenTimeAccumulator.DEFAULT_EXCLUDED) continue
+                    if (pkg in excluded) continue
                     val ms = stat.totalTimeInForeground
-                    if (ms >= 5_000L && stat.lastTimeStamp >= range.startMs && stat.firstTimeStamp <= range.endMs) {
+                    if (ms > 0L && stat.lastTimeStamp >= range.startMs && stat.firstTimeStamp <= range.endMs) {
                         durations[pkg] = (durations[pkg] ?: 0L) + ms
                     }
                 }
