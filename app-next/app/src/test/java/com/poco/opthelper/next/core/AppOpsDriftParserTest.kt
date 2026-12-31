@@ -72,6 +72,7 @@ class AppOpsDriftParserTest {
             labelResolver = {
                 when (it) {
                     "in.mobility.bharatTaxi" -> "Bharat Taxi"
+                    "com.linkedin.android" -> "LinkedIn"
                     "com.whatsapp" -> "WhatsApp"
                     else -> it.substringAfterLast('.')
                 }
@@ -81,6 +82,8 @@ class AppOpsDriftParserTest {
         assertEquals(3, summary.cooldown.size)
         assertEquals("Bharat Taxi", summary.cooldown[0].appName)
         assertEquals("FCM notification cooldown (bucket=20)", summary.cooldown[0].reason)
+        assertEquals("LinkedIn", summary.cooldown[1].appName)
+        assertEquals("WhatsApp", summary.cooldown[2].appName)
         assertEquals(2, summary.drifted.size)
         // Any ALLOW op stays strictly red DRIFTED even during u-si cooldown
         assertTrue(summary.drifted.any { it.packageName == "com.bad.allow" })
