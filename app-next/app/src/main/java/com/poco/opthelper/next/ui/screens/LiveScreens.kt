@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.poco.opthelper.next.BuildConfig
 import com.poco.opthelper.next.R
 import com.poco.opthelper.next.core.maintain.CacheCapCodec
+import com.poco.opthelper.next.core.maintain.KillJailStatus
 import com.poco.opthelper.next.core.receivers.NightDozeTileService
 import com.poco.opthelper.next.core.root.EngineItemStatus
 import com.poco.opthelper.next.core.screentime.DataSource
@@ -1098,27 +1099,244 @@ fun MaintainScreen(ui: MainUiState, vm: MainViewModel) {
         }
 
         AnimatedAmoledCard {
+            var showKillAdd by remember { mutableStateOf(false) }
+            var showKillAbsent by remember { mutableStateOf(false) }
+            var killSearch by remember { mutableStateOf("") }
+            val activeJails = ui.killList.filter { it.status != KillJailStatus.ABSENT }
+            val absentJails = ui.killList.filter { it.status == KillJailStatus.ABSENT }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Network Hard-Jail (${activeJails.count { it.status == KillJailStatus.JAILED }})",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { vm.refreshWriteJails() },
+                        enabled = !ui.busy && ui.isRoot == true,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Refresh jails",
+                            tint = AmoledColors.TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            showKillAdd = !showKillAdd
+                            if (showKillAdd) vm.loadJailAddableApps()
+                        },
+                        enabled = !ui.busy && ui.isRoot == true,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AddCircleOutline,
+                            contentDescription = "Add app to network jail",
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                "Blocks all network traffic (WiFi + mobile) for listed UIDs via RAM-only iptables/ip6tables rules.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (activeJails.isEmpty()) {
+                Text("No installed apps currently in killlist.txt.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                activeJails.forEach { entry ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(entry.label, style = MaterialTheme.typography.bodyLarge, color = AmoledColors.TextPrimary)
+                            Text(
+                                "${entry.packageName}${entry.uid?.let { " • uid $it" } ?: ""}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            val badgeState = when (entry.status) {
+                                KillJailStatus.JAILED -> ControlState.APPLIED
+                                KillJailStatus.PENDING -> ControlState.DRIFTED
+                                KillJailStatus.REFUSED_SYS, KillJailStatus.REFUSED_WL -> ControlState.HAL_OWNED
+                                KillJailStatus.ABSENT -> ControlState.UNKNOWN
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = badgeState.color.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = entry.status.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeState.color,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { vm.removeKillListPkg(entry.packageName) },
+                                enabled = !ui.busy && ui.isRoot == true,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.RemoveCircleOutline,
+                                    contentDescription = "Remove ${entry.label}",
+                                    tint = Color(0xFFF87171),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (absentJails.isNotEmpty()) {
+                Text(
+                    text = if (showKillAbsent) "Hide ${absentJails.size} uninstalled default(s)" else "Show ${absentJails.size} uninstalled default(s)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent,
+                    modifier = Modifier.clickable { showKillAbsent = !showKillAbsent }
+                )
+                AnimatedVisibility(visible = showKillAbsent) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        absentJails.forEach { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(entry.label, style = MaterialTheme.typography.bodyMedium, color = AmoledColors.TextSecondary)
+                                    Text(entry.packageName, style = MaterialTheme.typography.labelSmall)
+                                }
+                                IconButton(
+                                    onClick = { vm.removeKillListPkg(entry.packageName) },
+                                    enabled = !ui.busy && ui.isRoot == true,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.RemoveCircleOutline,
+                                        contentDescription = "Remove ${entry.label}",
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(visible = showKillAdd) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = killSearch,
+                        onValueChange = { killSearch = it },
+                        placeholder = { Text("Search apps to block network...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ui.jailAddableApps.filter { (pkg, lbl) ->
+                        killSearch.isBlank() || lbl.contains(killSearch, true) || pkg.contains(killSearch, true)
+                    }.take(20).forEach { (pkg, lbl) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(lbl, style = MaterialTheme.typography.bodyLarge, color = AmoledColors.TextPrimary)
+                                Text(pkg, style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(
+                                onClick = { vm.addKillListPkg(pkg) },
+                                enabled = !ui.busy && ui.isRoot == true,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AddCircleOutline,
+                                    contentDescription = "Block network for $lbl",
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { vm.reapplyKillList() },
+                enabled = !ui.busy && ui.isRoot == true,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, AmoledColors.Border)
+            ) { Text("Re-apply Network Jail Rules", color = AmoledColors.TextPrimary) }
+        }
+
+        AnimatedAmoledCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Write Jails (${ui.writeJails.size})", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(
+                IconButton(
                     onClick = { vm.refreshWriteJails() },
                     enabled = !ui.busy && ui.isRoot == true,
-                    border = BorderStroke(1.dp, AmoledColors.Border)
-                ) { Text("Refresh", color = AmoledColors.TextPrimary) }
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Refresh write jails",
+                        tint = AmoledColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             if (ui.writeJails.isEmpty()) {
                 Text("No write jails configured in jails.list.", style = MaterialTheme.typography.bodyMedium)
             } else {
                 ui.writeJails.forEach { jail ->
-                    MetricRow(
-                        label = "${jail.pkg.ifEmpty { jail.dir.substringAfterLast('/') }} (${jail.sizeMb} MB)",
-                        value = if (jail.mounted) "MOUNTED" else "NOT MOUNTED",
-                        state = if (jail.mounted) ControlState.APPLIED else ControlState.DRIFTED
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                "${jail.pkg.ifEmpty { jail.dir.substringAfterLast('/') }} (${jail.sizeMb} MB)",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = AmoledColors.TextPrimary
+                            )
+                            Text(jail.dir.substringAfterLast('/'), style = MaterialTheme.typography.labelSmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusPill(if (jail.mounted) ControlState.APPLIED else ControlState.UNKNOWN)
+                            IconButton(
+                                onClick = { vm.removeWriteJail(jail.dir) },
+                                enabled = !ui.busy && ui.isRoot == true,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.RemoveCircleOutline,
+                                    contentDescription = "Remove write jail",
+                                    tint = Color(0xFFF87171),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

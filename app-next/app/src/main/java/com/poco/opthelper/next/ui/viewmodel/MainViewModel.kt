@@ -17,6 +17,8 @@ import com.poco.opthelper.next.core.maintain.DexoptSummary
 import com.poco.opthelper.next.core.maintain.WhitelistAppItem
 import com.poco.opthelper.next.core.maintain.WhitelistController
 import com.poco.opthelper.next.core.maintain.WriteJailEntry
+import com.poco.opthelper.next.core.maintain.KillListController
+import com.poco.opthelper.next.core.maintain.KillListEntry
 import com.poco.opthelper.next.core.maintain.WriteJailViewer
 import com.poco.opthelper.next.core.receivers.EngineUpdatedReceiver
 import com.poco.opthelper.next.core.root.EngineClient
@@ -58,7 +60,9 @@ data class MainUiState(
     val auditEntries: List<AuditEntry> = emptyList(),
     val refreshMode60Hz: Boolean = false,
     val whitelistApps: List<WhitelistAppItem> = emptyList(),
-    val writeJails: List<WriteJailEntry> = emptyList()
+    val writeJails: List<WriteJailEntry> = emptyList(),
+    val killList: List<KillListEntry> = emptyList(),
+    val jailAddableApps: List<Pair<String, String>> = emptyList()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -85,6 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cacheTrimRunner = CacheTrimRunner(RootSession)
     private val whitelistController = WhitelistController(application, RootSession)
     private val writeJailViewer = WriteJailViewer(RootSession)
+    private val killListController = KillListController(application, RootSession)
     val screenTimeRepo = ScreenTimeRepository(application, arbiter)
 
     private val _ui = MutableStateFlow(MainUiState(cacheCapMb = cacheCapStore.loadLocal()))
@@ -173,12 +178,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val sb = switchboard.readState()
                 val capMb = cacheCapStore.loadWithRebootRecovery()
                 val jails = writeJailViewer.load()
+                val kl = killListController.load()
                 _ui.update {
                     it.copy(
                         switchboard = sb,
                         refreshMode60Hz = sb.refreshMode60Hz ?: it.refreshMode60Hz,
                         cacheCapMb = capMb,
-                        writeJails = jails
+                        writeJails = jails,
+                        killList = kl
                     )
                 }
             }
@@ -390,9 +397,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(appOpsAudit = updated, statusMessage = msg) }
     }
 
-    fun refreshWriteJails() = runBusy("Checking write jails...") {
+    fun refreshWriteJails() = runBusy("Checking jails...") {
         val jails = writeJailViewer.load()
-        _ui.update { it.copy(writeJails = jails, statusMessage = "Found ${jails.size} configured jail(s)") }
+        val kl = killListController.load()
+        _ui.update { it.copy(writeJails = jails, killList = kl, statusMessage = "${kl.size} network • ${jails.size} write jail(s)") }
+    }
+
+    fun removeWriteJail(dir: String) = runBusy("Removing write jail...") {
+        val ok = writeJailViewer.removeEntry(dir)
+        val jails = writeJailViewer.load()
+        _ui.update {
+            it.copy(
+                writeJails = jails,
+                statusMessage = if (ok) "Removed write jail (effective on next reboot if mounted)" else "Failed to remove write jail"
+            )
+        }
+    }
+
+    fun loadJailAddableApps() {
+        viewModelScope.launch {
+            val existing = _ui.value.killList.map { it.packageName }.toSet()
+            val list = killListController.loadAddableApps(existing)
+            _ui.update { it.copy(jailAddableApps = list) }
+        }
+    }
+
+    fun addKillListPkg(pkg: String) = runBusy("Jailing ${pkg.substringAfterLast('.')}...") {
+        val (_, msg) = killListController.addPackage(pkg)
+        val kl = killListController.load()
+        val existing = kl.map { it.packageName }.toSet()
+        val addable = killListController.loadAddableApps(existing)
+        _ui.update { it.copy(killList = kl, jailAddableApps = addable, statusMessage = msg) }
+    }
+
+    fun removeKillListPkg(pkg: String) = runBusy("Removing jail...") {
+        val (_, msg) = killListController.removePackage(pkg)
+        val kl = killListController.load()
+        _ui.update { it.copy(killList = kl, statusMessage = msg) }
+    }
+
+    fun reapplyKillList() = runBusy("Re-applying network jail rules...") {
+        val ok = killListController.reapplyAll()
+        val kl = killListController.load()
+        _ui.update { it.copy(killList = kl, statusMessage = if (ok) "Network jail rules re-applied" else "Failed to re-apply rules") }
     }
 
     fun loadScreenTime(type: ScreenTimeRangeType) {

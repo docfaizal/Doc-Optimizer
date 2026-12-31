@@ -97,7 +97,7 @@ fun MetricRow(
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 softWrap = false
             )
